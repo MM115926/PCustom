@@ -25,7 +25,7 @@ internal static class Log
                     $"{DateTime.Now:HH:mm:ss.fff} {level} {message}{Environment.NewLine}");
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Logging must never crash the widget; a full disk or locked file is not actionable here.
         }

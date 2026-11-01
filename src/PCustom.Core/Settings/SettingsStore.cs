@@ -8,7 +8,7 @@ public sealed class SettingsStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
     private readonly string _path;
@@ -20,25 +20,41 @@ public sealed class SettingsStore
 
     public AppSettings Load()
     {
+        string json;
         try
         {
-            if (File.Exists(_path))
-            {
-                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), Options);
-                if (s?.Modules is not null) return s;
-            }
+            if (!File.Exists(_path)) return SaveDefaults();
+            json = File.ReadAllText(_path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked or unreadable, not corrupt: the file may be fine, so never overwrite it.
+            return new AppSettings();
+        }
+
+        try
+        {
+            var s = JsonSerializer.Deserialize<AppSettings>(json, Options);
+            if (s?.Modules is not null && Enum.IsDefined(s.Edge)) return s;
         }
         catch (JsonException)
         {
-            // Corrupt file: fall through to defaults and overwrite it.
+            // Corrupt: fall through and replace it with defaults.
         }
-        catch (IOException)
-        {
-            // Unreadable file: same recovery as corrupt.
-        }
+        return SaveDefaults();
+    }
 
+    private AppSettings SaveDefaults()
+    {
         var defaults = new AppSettings();
-        Save(defaults);
+        try
+        {
+            Save(defaults);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Failing to persist defaults must not prevent startup; the next Save retries.
+        }
         return defaults;
     }
 

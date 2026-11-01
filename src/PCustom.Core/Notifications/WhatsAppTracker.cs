@@ -11,10 +11,18 @@ public sealed class WhatsAppTracker
 
     public IReadOnlyList<ToastMessage> Messages => _messages;
 
+    /// <summary>Forgets every toast, so the next <see cref="Apply"/> is a first run (no new count).</summary>
+    public void Reset()
+    {
+        _known = null;
+        _messages.Clear();
+    }
+
     public TrackerUpdate Apply(IReadOnlyList<RawToast> toasts)
     {
         var mine = toasts
             .Where(t => t.AppFamilyName.StartsWith(FamilyPrefix, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(t => t.Id)
             .ToList();
         var ids = mine.Select(t => t.Id).ToList();
         var firstRun = _known is null;
@@ -25,13 +33,16 @@ public sealed class WhatsAppTracker
         _messages.RemoveAll(m => removed.Contains(m.Id));
 
         var added = diff.Added.ToHashSet();
+        var inserted = 0;
         foreach (var t in mine.Where(t => added.Contains(t.Id)).OrderBy(t => t.Time))
         {
             var msg = ToastReader.Read(t.Id, t.Texts, t.Time);
-            if (msg is not null) _messages.Insert(0, msg);
+            if (msg is null) continue;
+            _messages.Insert(0, msg);
+            inserted++;
         }
 
         var changed = diff.Added.Count > 0 || diff.Removed.Count > 0;
-        return new TrackerUpdate(changed, firstRun ? 0 : diff.Added.Count);
+        return new TrackerUpdate(changed, firstRun ? 0 : inserted);
     }
 }

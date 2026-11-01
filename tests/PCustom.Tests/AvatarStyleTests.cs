@@ -19,11 +19,43 @@ public class AvatarStyleTests
         Assert.InRange(a, 0, 5);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Palette_index_rejects_non_positive_size(int size) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => AvatarStyle.PaletteIndex("Marta", size));
+
+    private static DateTimeOffset Local(int year, int month, int day, int hour, int minute)
+    {
+        var dt = new DateTime(year, month, day, hour, minute, 0);
+        return new DateTimeOffset(dt, TimeZoneInfo.Local.GetUtcOffset(dt));
+    }
+
     [Fact]
     public void Time_text_today_is_hours_otherwise_date()
     {
-        var now = new DateTimeOffset(2026, 11, 1, 22, 0, 0, TimeSpan.Zero).ToLocalTime();
-        Assert.Equal(now.AddHours(-1).ToString("HH:mm"), AvatarStyle.TimeText(now.AddHours(-1), now));
-        Assert.Equal(now.AddDays(-3).ToString("dd/MM"), AvatarStyle.TimeText(now.AddDays(-3), now));
+        var now = Local(2026, 11, 1, 12, 0);
+        WithCulture("fi-FI", () =>
+        {
+            Assert.Equal("11:00", AvatarStyle.TimeText(now.AddHours(-1), now));
+            Assert.Equal("29/10", AvatarStyle.TimeText(now.AddDays(-3), now));
+        });
+    }
+
+    [Fact]
+    public void Time_text_crossing_midnight_switches_to_date()
+    {
+        var now = Local(2026, 11, 2, 0, 30);
+        Assert.Equal("00:10", AvatarStyle.TimeText(Local(2026, 11, 2, 0, 10), now));
+        Assert.Equal("01/11", AvatarStyle.TimeText(Local(2026, 11, 1, 23, 50), now));
+    }
+
+    // fi-FI uses '.' for both time and date separators, so culture-sensitive formatting shows up.
+    private static void WithCulture(string name, Action body)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(name);
+        try { body(); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
     }
 }
