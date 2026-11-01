@@ -16,7 +16,7 @@ namespace PCustom.App.Shell;
 public partial class EdgeWindow : Window
 {
     // Switch to AccentAcrylic if the panel renders flat gray while another window has focus.
-    internal const BackdropKind BackdropMode = BackdropKind.DwmAcrylic;
+    internal const BackdropKind BackdropMode = BackdropKind.AccentAcrylic;
 
     private const double StripWidth = 6;
     private const double StripHeight = 70;
