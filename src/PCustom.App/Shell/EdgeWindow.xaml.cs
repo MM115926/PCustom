@@ -19,23 +19,34 @@ public partial class EdgeWindow : Window
     internal const BackdropKind BackdropMode = BackdropKind.AccentAcrylic;
 
     private const double StripWidth = 6;
+    private const double StripNearWidth = 10;
+    // The neighbouring monitor shares the screen edge, so the cursor rarely rests on the 6 px
+    // strip itself; this band (cursor math only, no window) is what counts as hovering it.
+    private const double HotZoneInward = 20;
+    private const double HotZonePadding = 65;
+    // No dwell: a cursor that moved at most this much since the previous tick is resting and opens
+    // the panel at once; a faster one is crossing onto the neighbouring monitor.
+    private const double RestThreshold = 12;
     private const double StripHeight = 70;
     private const double PanelWidth = 300;
     private const int FullscreenCheckEveryTicks = 25;
 
     private static readonly Brush IdleBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
     private static readonly Brush PendingBrush = Frozen(Color.FromRgb(0x25, 0xD3, 0x66));
 
     private readonly ModuleHost _host;
     private readonly SettingsStore _store;
     private readonly AppSettings _settings;
-    private readonly HoverController _hover = new(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(400));
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    private readonly HoverController _hover = new(TimeSpan.Zero, TimeSpan.FromMilliseconds(400));
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private IntPtr _hwnd;
     private int _ticks;
     private bool _fullscreenHidden;
     private bool _settingsOpen;
+    private bool _near;
+    private Native.POINT? _lastCursor;
 
     public EdgeWindow(ModuleHost host, SettingsStore store, AppSettings settings)
     {
@@ -91,11 +102,28 @@ public partial class EdgeWindow : Window
 
         Native.GetCursorPos(out var p);
         Native.GetWindowRect(_hwnd, out var r);
-        var inside = p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
-        if (!_hover.Update(inside, _clock.Elapsed)) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
+        _lastCursor = p;
+        bool inside;
+        if (_hover.State == HoverState.Expanded)
+        {
+            inside = p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+        }
+        else
+        {
+            inside = EdgeHitTest.IsInHotZone(p.X, p.Y, new PixelRect(r.Left, r.Top, r.Right, r.Bottom),
+                _settings.Edge,
+                (int)Math.Round(HotZoneInward * dpi.DpiScaleX),
+                (int)Math.Round(HotZonePadding * dpi.DpiScaleY));
+            SetNear(inside);
+        }
+        if (!_hover.Update(inside, moved, RestThreshold * dpi.DpiScaleX, _clock.Elapsed)) return;
         if (_hover.State == HoverState.Expanded) Expand();
         else Collapse();
     }
+
+    private static double Square(double v) => v * v;
 
     private void UpdateFullscreen()
     {
@@ -118,6 +146,7 @@ public partial class EdgeWindow : Window
 
     private void Expand()
     {
+        _near = false;
         Strip.Visibility = Visibility.Collapsed;
         PanelRoot.Visibility = Visibility.Visible;
         LayoutExpanded();
@@ -148,9 +177,9 @@ public partial class EdgeWindow : Window
     {
         var wa = SystemParameters.WorkArea;
         SizeToContent = SizeToContent.Manual;
-        Width = StripWidth;
+        var width = _near ? StripNearWidth : StripWidth;
         Height = StripHeight;
-        Left = _settings.Edge == EdgeSide.Right ? wa.Right - StripWidth : wa.Left;
+        PlaceHorizontally(wa, width);
         Top = AnchorTop(wa);
     }
 
@@ -158,10 +187,34 @@ public partial class EdgeWindow : Window
     {
         var wa = SystemParameters.WorkArea;
         MaxHeight = wa.Height * 0.7;
-        Width = PanelWidth;
+        PlaceHorizontally(wa, PanelWidth);
         SizeToContent = SizeToContent.Height;
-        Left = _settings.Edge == EdgeSide.Right ? wa.Right - PanelWidth : wa.Left;
         ClampTop();
+    }
+
+    // Left and Width are applied as two separate moves; order them so the window never extends
+    // past the work area (with a monitor beside it, a spill shows on that monitor for a frame).
+    private void PlaceHorizontally(Rect wa, double width)
+    {
+        var left = _settings.Edge == EdgeSide.Right ? wa.Right - width : wa.Left;
+        if (width > Width)
+        {
+            Left = left;
+            Width = width;
+        }
+        else
+        {
+            Width = width;
+            Left = left;
+        }
+    }
+
+    private void SetNear(bool near)
+    {
+        if (near == _near) return;
+        _near = near;
+        LayoutCollapsed();
+        UpdateStrip();
     }
 
     private void ClampTop()
@@ -173,7 +226,7 @@ public partial class EdgeWindow : Window
     }
 
     private void UpdateStrip() =>
-        Strip.Background = _host.Signals.HasPending ? PendingBrush : IdleBrush;
+        Strip.Background = _host.Signals.HasPending ? PendingBrush : _near ? NearBrush : IdleBrush;
 
     private void Blink()
     {
