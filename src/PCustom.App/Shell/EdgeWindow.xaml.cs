@@ -1,10 +1,13 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using PCustom.App.Diagnostics;
 using PCustom.App.Interop;
 using PCustom.App.Modules;
 using PCustom.App.Settings;
@@ -134,10 +137,16 @@ public partial class EdgeWindow : Window
     private void UpdateFullscreen()
     {
         Native.SHQueryUserNotificationState(out var state);
-        // QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4
-        var fullscreen = state is 2 or 3 or 4;
+        var foreground = ReadForeground();
+        var monitor = MonitorBounds();
+        var fullscreen = FullscreenPolicy.ShouldHide(foreground, monitor, state);
         if (fullscreen == _fullscreenHidden) return;
         _fullscreenHidden = fullscreen;
+        // Class names only, never titles: titles can carry message or document contents.
+        Log.Info($"fullscreen {(fullscreen ? "hide" : "show")}: shellState={state} monitor={Fmt(monitor)} " +
+            (foreground is { } f
+                ? $"fg class={f.ClassName} own={f.IsOwnWindow} visible={f.IsVisible} minimized={f.IsMinimized} bounds={Fmt(f.Bounds)}"
+                : "fg none"));
         if (fullscreen)
         {
             _hover.ForceCollapse();
@@ -149,6 +158,33 @@ public partial class EdgeWindow : Window
             Show();
         }
     }
+
+    private static ForegroundInfo? ReadForeground()
+    {
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return null;
+        var cls = new StringBuilder(256);
+        Native.GetClassName(fg, cls, cls.Capacity);
+        Native.GetWindowThreadProcessId(fg, out var pid);
+        // Extended frame bounds exclude the invisible resize borders that GetWindowRect includes.
+        if (Native.DwmGetWindowAttribute(fg, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out var r,
+                Marshal.SizeOf<Native.RECT>()) != 0)
+        {
+            Native.GetWindowRect(fg, out r);
+        }
+        return new ForegroundInfo(cls.ToString(), pid == Environment.ProcessId, Native.IsWindowVisible(fg),
+            Native.IsIconic(fg), new PixelRect(r.Left, r.Top, r.Right, r.Bottom));
+    }
+
+    private PixelRect MonitorBounds()
+    {
+        var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
+        Native.GetMonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST), ref info);
+        var m = info.rcMonitor;
+        return new PixelRect(m.Left, m.Top, m.Right, m.Bottom);
+    }
+
+    private static string Fmt(PixelRect r) => $"{r.Left},{r.Top}-{r.Right},{r.Bottom}";
 
     private void Expand()
     {
