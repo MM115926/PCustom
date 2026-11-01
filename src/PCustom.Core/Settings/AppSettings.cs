@@ -4,7 +4,16 @@ public enum EdgeSide { Right, Left, Top, Bottom }
 
 public sealed class AppSettings
 {
+    public const double DefaultOffset = 0.35;
+
     public EdgeSide Edge { get; set; } = EdgeSide.Right;
+
+    /// <summary>Windows device name of the monitor holding the strip (e.g. \\.\DISPLAY1); null means the primary.</summary>
+    public string? Monitor { get; set; }
+
+    /// <summary>Center of the strip along its edge, as a fraction (0..1) of the edge length of the monitor's work area.</summary>
+    public double Offset { get; set; } = DefaultOffset;
+
     public bool LaunchAtStartup { get; set; } = true;
 
     public Dictionary<string, bool> Modules { get; set; } = new()
