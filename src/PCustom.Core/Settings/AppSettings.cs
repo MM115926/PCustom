@@ -1,6 +1,6 @@
 namespace PCustom.Core.Settings;
 
-public enum EdgeSide { Right, Left }
+public enum EdgeSide { Right, Left, Top, Bottom }
 
 public sealed class AppSettings
 {
