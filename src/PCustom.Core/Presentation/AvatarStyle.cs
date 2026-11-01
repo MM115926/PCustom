@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PCustom.Core.Presentation;
 
 public static class AvatarStyle
@@ -14,6 +16,7 @@ public static class AvatarStyle
     // FNV-1a: string.GetHashCode is randomized per process, colors must be stable across runs.
     public static int PaletteIndex(string name, int paletteSize)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paletteSize);
         uint h = 2166136261;
         foreach (var ch in name)
         {
@@ -26,6 +29,8 @@ public static class AvatarStyle
     public static string TimeText(DateTimeOffset time, DateTimeOffset now)
     {
         var t = time.ToLocalTime();
-        return t.Date == now.ToLocalTime().Date ? t.ToString("HH:mm") : t.ToString("dd/MM");
+        return t.Date == now.ToLocalTime().Date
+            ? t.ToString("HH:mm", CultureInfo.InvariantCulture)
+            : t.ToString("dd/MM", CultureInfo.InvariantCulture);
     }
 }

@@ -56,4 +56,41 @@ public class SettingsStoreTests : IDisposable
         Assert.True(s.IsModuleEnabled("whatsapp"));
         Assert.False(s.IsModuleEnabled("clock"));
     }
+
+    [Fact]
+    public void Locked_file_returns_defaults_without_overwriting()
+    {
+        Directory.CreateDirectory(_dir);
+        const string content = "{ \"Edge\": \"Left\", \"LaunchAtStartup\": false, \"Modules\": { \"whatsapp\": true } }";
+        File.WriteAllText(PathJson, content);
+        AppSettings s;
+        using (new FileStream(PathJson, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            s = new SettingsStore(PathJson).Load();
+        }
+        Assert.Equal(EdgeSide.Right, s.Edge);
+        Assert.Equal(content, File.ReadAllText(PathJson));
+    }
+
+    [Fact]
+    public void Integer_edge_value_is_treated_as_corrupt()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(PathJson, "{ \"Edge\": 1, \"LaunchAtStartup\": false, \"Modules\": { \"whatsapp\": true } }");
+        var s = new SettingsStore(PathJson).Load();
+        Assert.Equal(EdgeSide.Right, s.Edge);
+        Assert.True(s.LaunchAtStartup);
+        Assert.Contains("\"Right\"", File.ReadAllText(PathJson));
+    }
+
+    [Fact]
+    public void Unwritable_location_still_returns_defaults()
+    {
+        // The settings "directory" is a file, so creating it and writing into it both fail.
+        Directory.CreateDirectory(_dir);
+        var blocker = Path.Combine(_dir, "blocker");
+        File.WriteAllText(blocker, "");
+        var s = new SettingsStore(Path.Combine(blocker, "settings.json")).Load();
+        Assert.Equal(EdgeSide.Right, s.Edge);
+    }
 }

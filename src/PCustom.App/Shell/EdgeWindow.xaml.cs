@@ -15,7 +15,8 @@ namespace PCustom.App.Shell;
 
 public partial class EdgeWindow : Window
 {
-    // Switch to AccentAcrylic if the panel renders flat gray while another window has focus.
+    // Not DwmAcrylic: DWM system backdrops render a flat fallback color for inactive windows, and
+    // this window is never activated (WS_EX_NOACTIVATE), so it would never show the acrylic.
     internal const BackdropKind BackdropMode = BackdropKind.AccentAcrylic;
 
     private const double StripWidth = 6;
