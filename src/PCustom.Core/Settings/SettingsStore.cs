@@ -8,6 +8,8 @@ public sealed class SettingsStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
+        // Lets a stray NaN/Infinity offset round-trip instead of failing Save or discarding the whole file on Load.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
@@ -35,7 +37,11 @@ public sealed class SettingsStore
         try
         {
             var s = JsonSerializer.Deserialize<AppSettings>(json, Options);
-            if (s?.Modules is not null && Enum.IsDefined(s.Edge)) return s;
+            if (s?.Modules is not null && Enum.IsDefined(s.Edge))
+            {
+                s.Offset = double.IsFinite(s.Offset) ? Math.Clamp(s.Offset, 0, 1) : AppSettings.DefaultOffset;
+                return s;
+            }
         }
         catch (JsonException)
         {
