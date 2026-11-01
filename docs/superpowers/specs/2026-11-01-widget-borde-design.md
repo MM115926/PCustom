@@ -40,7 +40,11 @@ Primary quality bar: it must look native to Windows 11 and never get in the way.
 - MSIX packaging (single-project MSIX or Windows Application Packaging Project), with a
   `StartupTask` for launch at sign-in.
 - Acrylic: `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW)` plus
-  `DWMWA_USE_IMMERSIVE_DARK_MODE` and rounded corners, on a window with transparent WPF background.
+  `DWMWA_USE_IMMERSIVE_DARK_MODE` and DWM rounded corners (DWM rounds all four corners; one-sided
+  rounding is not available), on a window with transparent WPF background. Because the window is
+  never activated, DWM may render the inactive (flat) fallback; if verification shows that, switch
+  to the `SetWindowCompositionAttribute` accent-acrylic path (`BackdropKind.AccentAcrylic`), which
+  does not depend on activation.
 - ManagedShell (Apache-2.0, WPF) is the chosen base for phase 2; phase 1 may use its
   `FullScreenHelper` for fullscreen detection, otherwise `SHQueryUserNotificationState`.
 - Tests: xUnit, logic only.
@@ -87,7 +91,7 @@ App (WPF, MSIX)
 │   │   └── WhatsAppModule           polling loop, mirrors Action Center, raises Pulse per Added
 │   ├── Media/   (off by default) GlobalSystemMediaTransportControlsSessionManager
 │   ├── Clock/   (off by default)
-│   └── System/  (off by default) CPU, RAM, battery, volume
+│   └── System/  (off by default) CPU, RAM, battery (volume deferred: needs Core Audio COM)
 └── Settings/
     └── SettingsStore         JSON at %LocalAppData%\PCustom\settings.json; corrupt/missing -> defaults
 ```
@@ -114,7 +118,7 @@ All shown as one inline line in the affected module, never a dialog:
 | Condition | Shown | Action |
 |---|---|---|
 | Listener access Denied/Unspecified | "Permite leer notificaciones" | button opens `ms-settings:privacy-notifications` |
-| WhatsApp not installed / no toasts ever | "WhatsApp no envía avisos" | button opens `ms-settings:notifications` |
+| No WhatsApp messages (incl. not installed / toasts disabled; indistinguishable from outside) | "Sin mensajes nuevos." + hint link | link opens `ms-settings:notifications` |
 | Poll throws | keep last list, log, retry next tick | — |
 | Settings file corrupt/missing | nothing | load defaults, rewrite file |
 | DPI / work-area change | nothing | reposition window |
