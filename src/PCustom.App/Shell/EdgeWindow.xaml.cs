@@ -30,6 +30,9 @@ public partial class EdgeWindow : Window
     private const double StripHeight = 70;
     private const double PanelWidth = 300;
     private const int FullscreenCheckEveryTicks = 25;
+    private const double SlideOffset = 28;
+    private static readonly Duration OpenDuration = TimeSpan.FromMilliseconds(220);
+    private static readonly Duration CloseDuration = TimeSpan.FromMilliseconds(150);
 
     private static readonly Brush IdleBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
     private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
@@ -47,10 +50,16 @@ public partial class EdgeWindow : Window
     private bool _settingsOpen;
     private bool _near;
     private Native.POINT? _lastCursor;
+    private readonly TranslateTransform _slide = new();
+    // True while the close animation runs: hover is already Collapsed but the window keeps its
+    // expanded size until the animation completes.
+    private bool _closing;
+    private int _animationGeneration;
 
     public EdgeWindow(ModuleHost host, SettingsStore store, AppSettings settings)
     {
         InitializeComponent();
+        PanelRoot.RenderTransform = _slide;
         _host = host;
         _store = store;
         _settings = settings;
@@ -106,7 +115,7 @@ public partial class EdgeWindow : Window
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
         _lastCursor = p;
         bool inside;
-        if (_hover.State == HoverState.Expanded)
+        if (_hover.State == HoverState.Expanded || _closing)
         {
             inside = p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
         }
@@ -135,7 +144,7 @@ public partial class EdgeWindow : Window
         if (fullscreen)
         {
             _hover.ForceCollapse();
-            Collapse();
+            FinishCollapse();
             Hide();
         }
         else
@@ -147,17 +156,32 @@ public partial class EdgeWindow : Window
     private void Expand()
     {
         _near = false;
+        if (_closing)
+        {
+            // Re-entered while closing: the window still has its expanded layout, reverse in place.
+            _closing = false;
+            AnimatePanel(0, 1, OpenDuration, EasingMode.EaseOut, onCompleted: null);
+            return;
+        }
         Strip.Visibility = Visibility.Collapsed;
+        StopPanelAnimations(ClosedOffset, 0);
         PanelRoot.Visibility = Visibility.Visible;
         LayoutExpanded();
         Backdrop.SetCorners(_hwnd, Backdrop.CornerRound);
-        PanelRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        AnimatePanel(0, 1, OpenDuration, EasingMode.EaseOut, onCompleted: null);
     }
 
     private void Collapse()
     {
-        PanelRoot.BeginAnimation(OpacityProperty, null);
-        PanelRoot.Opacity = 0;
+        if (_closing) return;
+        _closing = true;
+        AnimatePanel(ClosedOffset, 0, CloseDuration, EasingMode.EaseIn, onCompleted: FinishCollapse);
+    }
+
+    private void FinishCollapse()
+    {
+        _closing = false;
+        StopPanelAnimations(ClosedOffset, 0);
         PanelRoot.Visibility = Visibility.Collapsed;
         Strip.Visibility = Visibility.Visible;
         if (_settingsOpen) ToggleSettings();
@@ -165,9 +189,36 @@ public partial class EdgeWindow : Window
         if (_hwnd != IntPtr.Zero) Backdrop.SetCorners(_hwnd, Backdrop.CornerRoundSmall);
     }
 
+    private double ClosedOffset => _settings.Edge == EdgeSide.Right ? SlideOffset : -SlideOffset;
+
+    // Starts from the current animated values, so reversing mid-animation does not jump.
+    private void AnimatePanel(double x, double opacity, Duration duration, EasingMode mode, Action? onCompleted)
+    {
+        var generation = ++_animationGeneration;
+        var ease = new CubicEase { EasingMode = mode };
+        var fade = new DoubleAnimation(opacity, duration) { EasingFunction = ease };
+        if (onCompleted is not null)
+        {
+            // A newer animation (re-entry) supersedes this one; its completion must not shrink the window.
+            fade.Completed += (_, _) => { if (generation == _animationGeneration) onCompleted(); };
+        }
+        _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, duration) { EasingFunction = ease });
+        PanelRoot.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void StopPanelAnimations(double x, double opacity)
+    {
+        ++_animationGeneration;
+        _slide.BeginAnimation(TranslateTransform.XProperty, null);
+        PanelRoot.BeginAnimation(OpacityProperty, null);
+        _slide.X = x;
+        PanelRoot.Opacity = opacity;
+    }
+
     private void Relayout()
     {
-        if (_hover.State == HoverState.Expanded) LayoutExpanded();
+        if (_closing) FinishCollapse();
+        else if (_hover.State == HoverState.Expanded) LayoutExpanded();
         else LayoutCollapsed();
     }
 
