@@ -55,13 +55,16 @@ public sealed class WhatsAppModule : IWidgetModule
         {
             var access = _accessRequested ? _source.GetAccess() : await _source.RequestAccessAsync();
             _accessRequested = true;
+            var hadPending = HasPending;
             if (access != ListenerAccess.Allowed)
             {
+                // Forget what was seen, so re-granting access does not pulse for old toasts.
+                _tracker.Reset();
                 _view.ShowAccessError();
+                if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
-            var hadPending = HasPending;
             var update = _tracker.Apply(await _source.GetToastsAsync());
             if (update.Changed || _view.MessageList.ItemsSource is null) _view.Render(BuildViewModels());
             if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);

@@ -61,4 +61,36 @@ public class WhatsAppTrackerTests
         Assert.False(u.Changed);
         Assert.Equal(0, u.NewMessages);
     }
+
+    [Fact]
+    public void Duplicate_ids_in_one_snapshot_yield_one_message()
+    {
+        var t = new WhatsAppTracker();
+        t.Apply(Array.Empty<RawToast>());
+        var u = t.Apply(new[] { Toast(1, Wa, "A", 1), Toast(1, Wa, "A", 1) });
+        Assert.Single(t.Messages);
+        Assert.Equal(1, u.NewMessages);
+    }
+
+    [Fact]
+    public void Unreadable_toasts_do_not_count_as_new()
+    {
+        var t = new WhatsAppTracker();
+        t.Apply(Array.Empty<RawToast>());
+        var u = t.Apply(new[] { new RawToast(5, Wa, new[] { " ", "" }, T0) });
+        Assert.Equal(0, u.NewMessages);
+        Assert.Empty(t.Messages);
+    }
+
+    [Fact]
+    public void Reset_makes_next_apply_a_first_run()
+    {
+        var t = new WhatsAppTracker();
+        t.Apply(new[] { Toast(1, Wa, "A", 1) });
+        t.Reset();
+        Assert.Empty(t.Messages);
+        var u = t.Apply(new[] { Toast(1, Wa, "A", 1), Toast(2, Wa, "B", 2) });
+        Assert.Equal(0, u.NewMessages);
+        Assert.Equal(new[] { "B", "A" }, t.Messages.Select(m => m.Title));
+    }
 }
