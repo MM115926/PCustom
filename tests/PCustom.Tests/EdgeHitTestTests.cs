@@ -37,4 +37,35 @@ public class EdgeHitTestTests
     [InlineData(10, 448, true)]
     [InlineData(10, 449, false)]
     public void Left_edge_zone(int x, int y, bool expected) => Assert.Equal(expected, Left(x, y));
+
+    // Expanded panel as observed (content-sized, 115 px tall): its top (294) is below the top of
+    // the hot zone (249), so a cursor that opened it from (1905,264) is outside the panel.
+    private static readonly PixelRect Panel = new(1620, 294, 1920, 409);
+
+    [Theory]
+    [InlineData(1905, 264, true, true)]    // hot zone above the panel still counts while shown
+    [InlineData(1700, 350, true, true)]    // anywhere in the panel
+    [InlineData(1700, 350, false, false)]  // panel area does not count while collapsed
+    [InlineData(1925, 264, true, false)]   // neighbouring monitor
+    [InlineData(1700, 264, true, false)]   // above the panel, outside the hot zone
+    public void Hovering(int x, int y, bool panelShown, bool expected) =>
+        Assert.Equal(expected, EdgeHitTest.IsHovering(x, y, Panel, RightStrip, panelShown, EdgeSide.Right, Inward, Pad));
+
+    // Tick sequence from the live log: the cursor rests at (1905,264), the panel opens and is laid
+    // out at 1620,294-1920,409. Testing only the panel rect made it close after the 400 ms grace and
+    // reopen on the next resting tick, flickering for as long as the cursor stayed there.
+    [Fact]
+    public void Cursor_resting_where_it_opened_the_panel_keeps_it_open()
+    {
+        var hover = new HoverController(TimeSpan.Zero, TimeSpan.FromMilliseconds(400));
+        var collapsed = RightStrip;
+        for (var t = 0; t <= 1500; t += 16)
+        {
+            var shown = hover.State == HoverState.Expanded;
+            var inside = EdgeHitTest.IsHovering(1905, 264, shown ? Panel : collapsed, RightStrip, shown,
+                EdgeSide.Right, Inward, Pad);
+            hover.Update(inside, 0, 12, TimeSpan.FromMilliseconds(t));
+            if (t > 0) Assert.Equal(HoverState.Expanded, hover.State);
+        }
+    }
 }

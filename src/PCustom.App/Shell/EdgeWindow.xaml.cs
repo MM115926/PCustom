@@ -51,6 +51,8 @@ public partial class EdgeWindow : Window
     private bool _settingsOpen;
     private bool _near;
     private Native.POINT? _lastCursor;
+    // Collapsed window rect, kept while the panel is shown so the hot zone still counts as hovering.
+    private PixelRect _stripRect;
     private readonly TranslateTransform _slide = new();
     // True while the close animation runs: hover is already Collapsed but the window keeps its
     // expanded size until the animation completes.
@@ -115,19 +117,13 @@ public partial class EdgeWindow : Window
         var dpi = VisualTreeHelper.GetDpi(this);
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
         _lastCursor = p;
-        bool inside;
-        if (_hover.State == HoverState.Expanded || _closing)
-        {
-            inside = p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
-        }
-        else
-        {
-            inside = EdgeHitTest.IsInHotZone(p.X, p.Y, new PixelRect(r.Left, r.Top, r.Right, r.Bottom),
-                _settings.Edge,
-                (int)Math.Round(HotZoneInward * dpi.DpiScaleX),
-                (int)Math.Round(HotZonePadding * dpi.DpiScaleY));
-            SetNear(inside);
-        }
+        var window = new PixelRect(r.Left, r.Top, r.Right, r.Bottom);
+        var panelShown = _hover.State == HoverState.Expanded || _closing;
+        if (!panelShown) _stripRect = window;
+        var inside = EdgeHitTest.IsHovering(p.X, p.Y, window, _stripRect, panelShown, _settings.Edge,
+            (int)Math.Round(HotZoneInward * dpi.DpiScaleX),
+            (int)Math.Round(HotZonePadding * dpi.DpiScaleY));
+        if (!panelShown) SetNear(inside);
         if (!_hover.Update(inside, moved, RestThreshold * dpi.DpiScaleX, _clock.Elapsed)) return;
         if (_hover.State == HoverState.Expanded) Expand();
         else Collapse();
