@@ -72,9 +72,6 @@ internal static class ClaudeLauncher
         Log.Info($"claude: no window found for pid {claudePid}");
     }
 
-    public static void OpenTerminal(string cwd) =>
-        Start("wt.exe", $"-w 0 new-tab -d \"{TrimForQuotes(cwd)}\"", "terminal");
-
     public static void OpenExplorer(string cwd) => Start("explorer.exe", $"\"{cwd}\"", "explorer");
 
     public static void OpenVsCode(string cwd)
@@ -108,13 +105,17 @@ internal static class ClaudeLauncher
     }
 
     public static void Resume(ClaudeSession s) => Open(s.Cwd, ClaudeCommand.ResumeTab(s.Cwd, s.Title, s.Id),
-        $"{ClaudeCommand.ClaudeArgs} --resume {s.Id}");
+        $"-NoExit -Command claude {ClaudeCommand.ClaudeArgs} --resume {s.Id}");
 
     public static void NewSession(string cwd) =>
-        Open(cwd, ClaudeCommand.NewTab(cwd, Path.GetFileName(cwd.TrimEnd('\\'))), ClaudeCommand.ClaudeArgs);
+        Open(cwd, ClaudeCommand.NewTab(cwd, Path.GetFileName(cwd.TrimEnd('\\'))),
+            $"-NoExit -Command claude {ClaudeCommand.ClaudeArgs}");
+
+    public static void OpenTerminal(string cwd) =>
+        Open(cwd, $"-w 0 new-tab -d \"{TrimForQuotes(cwd)}\" powershell.exe -NoExit", "-NoExit");
 
     // Windows Terminal first (a tab in the last window); without it, a plain PowerShell window.
-    private static void Open(string cwd, string wtArgs, string claudeArgs)
+    private static void Open(string cwd, string wtArgs, string powershellArgs)
     {
         if (!Directory.Exists(cwd))
         {
@@ -123,7 +124,8 @@ internal static class ClaudeLauncher
         }
         try
         {
-            Process.Start(new ProcessStartInfo("wt.exe", wtArgs) { UseShellExecute = true });
+            using var wt = Process.Start(new ProcessStartInfo("wt.exe", wtArgs) { UseShellExecute = true });
+            Log.Info($"claude: wt {wtArgs}");
             return;
         }
         catch (System.ComponentModel.Win32Exception ex)
@@ -132,7 +134,7 @@ internal static class ClaudeLauncher
         }
         try
         {
-            Process.Start(new ProcessStartInfo("powershell.exe", $"-NoExit -Command claude {claudeArgs}")
+            Process.Start(new ProcessStartInfo("powershell.exe", powershellArgs)
             {
                 UseShellExecute = true,
                 WorkingDirectory = cwd,
