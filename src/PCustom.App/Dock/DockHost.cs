@@ -23,6 +23,7 @@ internal sealed class DockHost : IDisposable
     private PinCatalog? _catalog;
     private readonly List<DockWindow> _windows = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private WinKeyHook? _winKey;
     private IntPtr _explorerTray;
     private IntPtr _ownTray;
     private TrayWindowWatch _trayWatch = new();
@@ -49,6 +50,37 @@ internal sealed class DockHost : IDisposable
     {
         if (_settings.Dock.Enabled) Start();
         else Stop();
+        SyncWinKeyHook();
+    }
+
+    // The hook only exists while the dock runs: without a dock, the Windows key must open Start.
+    private void SyncWinKeyHook()
+    {
+        var want = _windows.Count > 0 && _settings.Dock.WinKeyShowsDock;
+        if (want && _winKey is null)
+        {
+            _winKey = new WinKeyHook();
+            _winKey.Tapped += OnWinKeyTapped;
+            _winKey.Escape += () => _windows.ForEach(w => w.ReleaseKeyHold());
+        }
+        else if (!want && _winKey is not null)
+        {
+            _winKey.Dispose();
+            _winKey = null;
+        }
+    }
+
+    // The dock on the monitor under the cursor, like Start opening where the user is working.
+    private void OnWinKeyTapped()
+    {
+        Native.GetCursorPos(out var p);
+        var monitor = TaskbarNative.MonitorFromPoint(p, TaskbarNative.MONITOR_DEFAULTTOPRIMARY);
+        var target = _windows.FirstOrDefault(w => w.MonitorHandle == monitor) ?? _windows.FirstOrDefault();
+        foreach (var w in _windows)
+        {
+            if (w == target) w.ToggleFromKey();
+            else w.ReleaseKeyHold();
+        }
     }
 
     private void Start()
@@ -97,6 +129,8 @@ internal sealed class DockHost : IDisposable
         {
             _trayTimer.Stop();
             _ownTray = IntPtr.Zero;
+            _winKey?.Dispose();
+            _winKey = null;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             CloseWindows();
             try

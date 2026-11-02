@@ -16,6 +16,17 @@ internal static class TaskbarNative
     public const uint SMTO_ABORTIFHUNG = 0x0002;
     public const uint MONITOR_DEFAULTTOPRIMARY = 1;
     public static readonly IntPtr HWND_BROADCAST = (IntPtr)0xFFFF;
+    public const int VK_LBUTTON = 0x01;
+    public const int VK_RBUTTON = 0x02;
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool LockWorkStation();
+
+    [DllImport("powrprof.dll", SetLastError = true)]
+    public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct APPBARDATA
