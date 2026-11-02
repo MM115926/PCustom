@@ -29,12 +29,14 @@ public class SettingsStoreTests : IDisposable
         var s = store.Load();
         s.Edge = EdgeSide.Left;
         s.LaunchAtStartup = false;
+        s.AlwaysOpen = true;
         s.Modules["media"] = true;
         store.Save(s);
 
         var loaded = new SettingsStore(PathJson).Load();
         Assert.Equal(EdgeSide.Left, loaded.Edge);
         Assert.False(loaded.LaunchAtStartup);
+        Assert.True(loaded.AlwaysOpen);
         Assert.True(loaded.IsModuleEnabled("media"));
         Assert.Contains("\"Left\"", File.ReadAllText(PathJson));
     }
@@ -100,6 +102,7 @@ public class SettingsStoreTests : IDisposable
         var s = new AppSettings();
         Assert.Null(s.Monitor);
         Assert.Equal(0.35, s.Offset);
+        Assert.False(s.AlwaysOpen);
     }
 
     [Fact]
@@ -139,6 +142,7 @@ public class SettingsStoreTests : IDisposable
         Assert.False(s.LaunchAtStartup);
         Assert.Null(s.Monitor);
         Assert.Equal(0.35, s.Offset);
+        Assert.False(s.AlwaysOpen);
     }
 
     [Theory]

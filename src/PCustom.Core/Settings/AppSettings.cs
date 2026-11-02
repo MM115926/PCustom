@@ -16,6 +16,9 @@ public sealed class AppSettings
 
     public bool LaunchAtStartup { get; set; } = true;
 
+    /// <summary>Keep the widget panel open instead of opening it on hover.</summary>
+    public bool AlwaysOpen { get; set; }
+
     public DockSettings Dock { get; set; } = new();
 
     public Dictionary<string, bool> Modules { get; set; } = new()
