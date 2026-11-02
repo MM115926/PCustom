@@ -113,7 +113,7 @@ internal static class ClaudeLauncher
             $"-NoExit -Command claude {ClaudeCommand.ClaudeArgs}");
 
     public static void OpenTerminal(string cwd) =>
-        Open(cwd, $"-w 0 new-tab -d \"{TrimForQuotes(cwd)}\" powershell.exe -NoExit", "-NoExit");
+        Open(cwd, $"-w new new-tab -d \"{TrimForQuotes(cwd)}\" powershell.exe -NoExit", "-NoExit");
 
     // Windows Terminal first (a tab in the last window); without it, a plain PowerShell window.
     private static void Open(string cwd, string wtArgs, string powershellArgs)

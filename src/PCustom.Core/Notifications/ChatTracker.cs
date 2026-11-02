@@ -69,6 +69,14 @@ public sealed class ChatTracker
     /// </summary>
     public bool Dismiss(uint id) => _messages.RemoveAll(m => m.Id == id) > 0;
 
+    /// <summary>Drops every message (the chat app was read); their toasts stay known.</summary>
+    public bool DismissAll()
+    {
+        var any = _messages.Count > 0;
+        _messages.Clear();
+        return any;
+    }
+
     public TrackerUpdate Apply(IReadOnlyList<RawToast> toasts)
     {
         var mine = toasts
@@ -80,8 +88,15 @@ public sealed class ChatTracker
         var diff = NotificationDiff.Compute(_known ?? new HashSet<uint>(), ids);
         _known = ids.ToHashSet();
 
-        var removed = diff.Removed.ToHashSet();
-        _messages.RemoveAll(m => removed.Contains(m.Id));
+        // WhatsApp keeps a single toast: each new message replaces the last one. A toast that goes away
+        // is therefore no sign that its message was read; only the app having no toast left is (the
+        // chat was read, or the Action Center cleared).
+        var changed = diff.Added.Count > 0 || diff.Removed.Count > 0;
+        if (ids.Count == 0 && _messages.Count > 0)
+        {
+            _messages.Clear();
+            changed = true;
+        }
 
         var added = diff.Added.ToHashSet();
         var inserted = 0;
@@ -93,7 +108,6 @@ public sealed class ChatTracker
             inserted++;
         }
 
-        var changed = diff.Added.Count > 0 || diff.Removed.Count > 0;
         return new TrackerUpdate(changed, firstRun ? 0 : inserted);
     }
 
