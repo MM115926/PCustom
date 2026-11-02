@@ -83,17 +83,24 @@ public static class ClaudeUsage
     }
 }
 
-/// <summary>Token usage by local day, project and session; each answer counted once.</summary>
+/// <summary>One session's tokens by local day, as kept in PCustom's own usage record.</summary>
+public sealed record SessionUsage(string Session, string Project, IReadOnlyDictionary<DateOnly, long> Days);
+
+/// <summary>
+/// Token usage by local day, project and session; each answer counted once. Sessions read from the
+/// transcripts win; sessions known only from the saved record (their transcripts since deleted by
+/// Claude Code) are added from it, so the history outlives the transcripts.
+/// </summary>
 public sealed class UsageTally
 {
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
-    private readonly Dictionary<DateOnly, Day> _days = new();
+    private readonly Dictionary<string, Live> _live = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SessionUsage> _saved = new(StringComparer.OrdinalIgnoreCase);
 
-    private sealed class Day
+    private sealed class Live(string project)
     {
-        public long Tokens;
-        public readonly HashSet<string> Sessions = new(StringComparer.OrdinalIgnoreCase);
-        public readonly Dictionary<string, long> Projects = new(StringComparer.OrdinalIgnoreCase);
+        public string Project { get; set; } = project;
+        public readonly Dictionary<DateOnly, long> Days = new();
     }
 
     /// <returns>False when the answer was already counted (a transcript repeats it per content block).</returns>
@@ -101,21 +108,35 @@ public sealed class UsageTally
     {
         if (!_seen.Add(entry.MessageId)) return false;
         var date = DateOnly.FromDateTime(entry.Time.ToLocalTime().DateTime);
-        if (!_days.TryGetValue(date, out var day)) _days[date] = day = new Day();
-        day.Tokens += entry.Tokens;
-        day.Sessions.Add(session);
-        day.Projects[project] = day.Projects.GetValueOrDefault(project) + entry.Tokens;
+        if (!_live.TryGetValue(session, out var live)) _live[session] = live = new Live(project);
+        live.Days[date] = live.Days.GetValueOrDefault(date) + entry.Tokens;
         return true;
     }
 
-    /// <summary>Today, the week since Monday, and everything recorded.</summary>
-    public UsageSummary Summarize(DateTimeOffset now)
+    /// <summary>Sessions from the saved record; those also in the transcripts are ignored.</summary>
+    public void Restore(IEnumerable<SessionUsage> saved)
     {
-        var today = DateOnly.FromDateTime(now.ToLocalTime().DateTime);
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
-        var top = _days.TryGetValue(today, out var d) && d.Projects.Count > 0
-            ? d.Projects.MaxBy(p => p.Value).Key
-            : null;
+        foreach (var s in saved) _saved[s.Session] = s;
+    }
+
+    /// <summary>Everything known, for saving; projects named through <paramref name="name"/>.</summary>
+    public IReadOnlyList<SessionUsage> Export(Func<string, string>? name = null) =>
+        Sessions(name).ToList();
+
+    private IEnumerable<SessionUsage> Sessions(Func<string, string>? name)
+    {
+        foreach (var (session, live) in _live)
+            yield return new SessionUsage(session, name?.Invoke(live.Project) ?? live.Project,
+                new Dictionary<DateOnly, long>(live.Days));
+        foreach (var (session, saved) in _saved)
+            if (!_live.ContainsKey(session)) yield return saved;
+    }
+
+    /// <summary>Today, the week since Monday, and everything recorded.</summary>
+    public UsageSummary Summarize(DateTimeOffset now, Func<string, string>? name = null)
+    {
+        var (today, monday) = Bounds(now);
+        var top = ByProject(day => day == today, name).FirstOrDefault()?.Project;
         return new UsageSummary(
             Period(day => day == today),
             Period(day => day >= monday && day <= today),
@@ -126,42 +147,70 @@ public sealed class UsageTally
     /// <summary>Tokens by project for today, the week and everything, largest first.</summary>
     public UsageBreakdown Breakdown(DateTimeOffset now, Func<string, string>? name = null)
     {
-        var today = DateOnly.FromDateTime(now.ToLocalTime().DateTime);
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var (today, monday) = Bounds(now);
         return new UsageBreakdown(
             ByProject(day => day == today, name),
             ByProject(day => day >= monday && day <= today, name),
             ByProject(_ => true, name));
     }
 
+    private static (DateOnly Today, DateOnly Monday) Bounds(DateTimeOffset now)
+    {
+        var today = DateOnly.FromDateTime(now.ToLocalTime().DateTime);
+        return (today, today.AddDays(-(((int)today.DayOfWeek + 6) % 7)));
+    }
+
     // Projects whose folders share a name (the same folder moved) are added together.
     private IReadOnlyList<ProjectTokens> ByProject(Func<DateOnly, bool> include, Func<string, string>? name)
     {
         var sums = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (date, day) in _days)
+        foreach (var s in Sessions(name))
         {
-            if (!include(date)) continue;
-            foreach (var (project, tokens) in day.Projects)
-            {
-                var key = name?.Invoke(project) ?? project;
-                sums[key] = sums.GetValueOrDefault(key) + tokens;
-            }
+            var tokens = s.Days.Where(d => include(d.Key)).Sum(d => d.Value);
+            if (tokens > 0) sums[s.Project] = sums.GetValueOrDefault(s.Project) + tokens;
         }
-        return sums.Where(p => p.Value > 0).OrderByDescending(p => p.Value)
-            .Select(p => new ProjectTokens(p.Key, p.Value)).ToList();
+        return sums.OrderByDescending(p => p.Value).Select(p => new ProjectTokens(p.Key, p.Value)).ToList();
     }
 
     private UsagePeriod Period(Func<DateOnly, bool> include)
     {
         long tokens = 0;
-        var sessions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (date, day) in _days)
+        var sessions = 0;
+        foreach (var s in Sessions(null))
         {
-            if (!include(date)) continue;
-            tokens += day.Tokens;
-            sessions.UnionWith(day.Sessions);
+            var t = s.Days.Where(d => include(d.Key)).Sum(d => d.Value);
+            if (!s.Days.Keys.Any(include)) continue;
+            tokens += t;
+            sessions++;
         }
-        return new UsagePeriod(tokens, sessions.Count);
+        return new UsagePeriod(tokens, sessions);
+    }
+}
+
+/// <summary>Reads and writes PCustom's usage record: a small JSON file, a few kilobytes a year.</summary>
+public static class UsageLedger
+{
+    private sealed record Row(string Session, string Project, Dictionary<string, long> Days);
+
+    public static string Serialize(IEnumerable<SessionUsage> sessions) =>
+        JsonSerializer.Serialize(sessions.Select(s => new Row(s.Session, s.Project,
+            s.Days.OrderBy(d => d.Key).ToDictionary(d => d.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), d => d.Value))));
+
+    public static IReadOnlyList<SessionUsage> Parse(string json)
+    {
+        try
+        {
+            var rows = JsonSerializer.Deserialize<List<Row>>(json) ?? new List<Row>();
+            return rows.Where(r => r.Session is { Length: > 0 } && r.Project is not null && r.Days is not null)
+                .Select(r => new SessionUsage(r.Session, r.Project, r.Days
+                    .Where(d => DateOnly.TryParseExact(d.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    .ToDictionary(d => DateOnly.ParseExact(d.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture), d => d.Value)))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<SessionUsage>();
+        }
     }
 }
 

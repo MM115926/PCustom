@@ -235,9 +235,10 @@ public partial class LauncherPanel : Window
             : tab == UsageTotalTab ? (usage.Breakdown.Total, usage.Summary.Total, "en total")
             : (usage.Breakdown.Week, usage.Summary.Week, "esta semana");
         var slices = Slices(projects);
+        _slices = slices;
         DrawDonut(slices.Select(s => (s.Tokens, s.Brush)).ToList());
-        DonutTotal.Text = ClaudeUsage.FormatTokens(period.Tokens, Es);
-        DonutCaption.Text = "tokens";
+        _donutTotal = ClaudeUsage.FormatTokens(period.Tokens, Es);
+        ShowSlice(null);
         UsageLegend.ItemsSource = slices;
         UsageEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UsageSessions.Text = $"{Sessions(period.Sessions)} {label} · {Projects(slices.Count)}";
@@ -249,7 +250,7 @@ public partial class LauncherPanel : Window
         var total = projects.Sum(p => p.Tokens);
         if (total == 0) return new List<UsageSliceVm>();
         return projects.Select((p, i) => new UsageSliceVm(p.Project, p.Tokens, SliceBrushes[i % SliceBrushes.Length],
-            Share(p.Tokens, total), $"{p.Project}: {ClaudeUsage.FormatTokens(p.Tokens, Es)} tokens")).ToList();
+            Share(p.Tokens, total), ClaudeUsage.FormatTokens(p.Tokens, Es))).ToList();
     }
 
     private static string Share(long part, long total)
@@ -258,10 +259,53 @@ public partial class LauncherPanel : Window
         return pct < 1 ? "<1 %" : string.Format(Es, "{0:0} %", pct);
     }
 
+    private List<UsageSliceVm> _slices = new();
+    private readonly List<System.Windows.Shapes.Shape> _sliceShapes = new();
+    private string _donutTotal = "";
+    private static readonly Duration HoverSpeed = TimeSpan.FromMilliseconds(140);
+
+    private void OnLegendEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is Border row) row.Background = SelectedFill;
+        ShowSlice((sender as FrameworkElement)?.DataContext as UsageSliceVm);
+    }
+
+    private void OnLegendLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is Border row) row.Background = Brushes.Transparent;
+        ShowSlice(null);
+    }
+
+    // One project in focus: its slice stays bright and thicker, the others fade, and the middle names it.
+    private void ShowSlice(UsageSliceVm? slice)
+    {
+        var index = slice is null ? -1 : _slices.IndexOf(slice);
+        for (var i = 0; i < _sliceShapes.Count; i++)
+        {
+            var shape = _sliceShapes[i];
+            shape.BeginAnimation(OpacityProperty, new DoubleAnimation(index < 0 || i == index ? 1 : 0.25, HoverSpeed));
+            shape.BeginAnimation(System.Windows.Shapes.Shape.StrokeThicknessProperty,
+                new DoubleAnimation(i == index ? DonutThickness + 4 : DonutThickness, HoverSpeed));
+        }
+        if (slice is null)
+        {
+            DonutTotal.Text = _donutTotal;
+            DonutCaption.Text = "tokens";
+            DonutCaption.Foreground = (Brush)FindResource("TextSubtle");
+            return;
+        }
+        DonutTotal.Text = slice.Share.Replace(" ", "");
+        DonutCaption.Text = slice.Name.Length > 14 ? slice.Name[..13] + "…" : slice.Name;
+        DonutCaption.Foreground = slice.Brush;
+    }
+
+    private const double DonutThickness = 14;
+
     private void DrawDonut(IReadOnlyList<(long Tokens, Brush Brush)> slices)
     {
         Donut.Children.Clear();
-        const double size = 112, thickness = 14, gap = 0.035;
+        _sliceShapes.Clear();
+        const double size = 112, thickness = DonutThickness, gap = 0.035;
         var radius = (size - thickness) / 2;
         var center = new Point(size / 2, size / 2);
         Donut.Children.Add(new System.Windows.Shapes.Ellipse
@@ -278,11 +322,13 @@ public partial class LauncherPanel : Window
             var sweep = 2 * Math.PI * tokens / total;
             if (slices.Count == 1)
             {
-                Donut.Children.Add(new System.Windows.Shapes.Ellipse
+                var ring = new System.Windows.Shapes.Ellipse
                 {
                     Width = size - thickness, Height = size - thickness, StrokeThickness = thickness,
                     Stroke = brush, Margin = new Thickness(thickness / 2),
-                });
+                };
+                Donut.Children.Add(ring);
+                _sliceShapes.Add(ring);
                 break;
             }
             // A thin gap between slices, unless the slice is too small to keep one.
@@ -296,7 +342,11 @@ public partial class LauncherPanel : Window
             {
                 Data = new PathGeometry(new[] { figure }), Stroke = brush, StrokeThickness = thickness,
             };
+            var index = _sliceShapes.Count;
+            path.MouseEnter += (_, _) => ShowSlice(index < _slices.Count ? _slices[index] : null);
+            path.MouseLeave += (_, _) => ShowSlice(null);
             Donut.Children.Add(path);
+            _sliceShapes.Add(path);
             angle += sweep;
         }
     }
