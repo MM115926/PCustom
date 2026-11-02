@@ -33,6 +33,8 @@ public sealed class WindowsNotificationSource : INotificationSource
         return result;
     }
 
+    public void Remove(uint id) => _listener.RemoveNotification(id);
+
     private static string Try(Func<string?> read)
     {
         try
