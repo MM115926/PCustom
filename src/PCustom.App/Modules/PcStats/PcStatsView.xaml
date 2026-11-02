@@ -13,35 +13,40 @@
         </Style>
     </UserControl.Resources>
     <StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="{StaticResource FirstHeaderMargin}">
+        <StackPanel x:Name="HeaderBar" Orientation="Horizontal" Margin="{StaticResource FirstHeaderMargin}"
+                    Background="Transparent" ToolTip="Plegar o desplegar">
             <Ellipse Width="7" Height="7" Fill="#4FC3F7" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <TextBlock Style="{StaticResource ModuleHeader}" Text="Equipo"/>
+            <TextBlock x:Name="Chevron" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="9"
+                       Foreground="{StaticResource TextSubtle}" VerticalAlignment="Center" Margin="7,1,0,0"/>
         </StackPanel>
+        <StackPanel x:Name="Body">
 
-        <DockPanel Margin="0,4,0,0">
-            <TextBlock Text="CPU" Style="{StaticResource StatLabel}"/>
-            <TextBlock x:Name="CpuText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
-            <ProgressBar x:Name="CpuBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
-        </DockPanel>
-        <DockPanel Margin="0,8,0,0">
-            <TextBlock Text="RAM" Style="{StaticResource StatLabel}"/>
-            <TextBlock x:Name="RamText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
-            <ProgressBar x:Name="RamBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
-        </DockPanel>
-        <DockPanel x:Name="GpuRow" Margin="0,8,0,0" Visibility="Collapsed">
-            <TextBlock Text="GPU" Style="{StaticResource StatLabel}"/>
-            <TextBlock x:Name="GpuText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
-            <ProgressBar x:Name="GpuBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
-        </DockPanel>
-        <DockPanel x:Name="VramRow" Margin="0,8,0,0" Visibility="Collapsed">
-            <TextBlock Text="VRAM" Style="{StaticResource StatLabel}"/>
-            <TextBlock x:Name="VramText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
-            <ProgressBar x:Name="VramBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
-        </DockPanel>
-        <DockPanel x:Name="BatteryRow" Margin="0,8,0,0" Visibility="Collapsed">
-            <TextBlock Text="Batería" Style="{StaticResource StatLabel}"/>
-            <TextBlock x:Name="BatteryText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
-            <ProgressBar x:Name="BatteryBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
-        </DockPanel>
+            <DockPanel Margin="0,4,0,0">
+                <TextBlock Text="CPU" Style="{StaticResource StatLabel}"/>
+                <TextBlock x:Name="CpuText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
+                <ProgressBar x:Name="CpuBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
+            </DockPanel>
+            <DockPanel Margin="0,8,0,0">
+                <TextBlock Text="RAM" Style="{StaticResource StatLabel}"/>
+                <TextBlock x:Name="RamText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
+                <ProgressBar x:Name="RamBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
+            </DockPanel>
+            <DockPanel x:Name="GpuRow" Margin="0,8,0,0" Visibility="Collapsed">
+                <TextBlock Text="GPU" Style="{StaticResource StatLabel}"/>
+                <TextBlock x:Name="GpuText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
+                <ProgressBar x:Name="GpuBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
+            </DockPanel>
+            <DockPanel x:Name="VramRow" Margin="0,8,0,0" Visibility="Collapsed">
+                <TextBlock Text="VRAM" Style="{StaticResource StatLabel}"/>
+                <TextBlock x:Name="VramText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
+                <ProgressBar x:Name="VramBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
+            </DockPanel>
+            <DockPanel x:Name="BatteryRow" Margin="0,8,0,0" Visibility="Collapsed">
+                <TextBlock Text="Batería" Style="{StaticResource StatLabel}"/>
+                <TextBlock x:Name="BatteryText" DockPanel.Dock="Right" Style="{StaticResource StatValue}" Width="96"/>
+                <ProgressBar x:Name="BatteryBar" Style="{StaticResource ThinBar}" Margin="0,0,10,0"/>
+            </DockPanel>
+        </StackPanel>
     </StackPanel>
 </UserControl>

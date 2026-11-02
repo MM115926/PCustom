@@ -27,6 +27,7 @@ public sealed class PcStatsModule : IWidgetModule
     {
         _timer.Tick += (_, _) => Sample();
         _view.IsVisibleChanged += (_, _) => UpdateTimer();
+        _view.Section.ExpandedChanged += (_, _) => UpdateTimer();
     }
 
     public string Id => "pcstats";
@@ -56,7 +57,7 @@ public sealed class PcStatsModule : IWidgetModule
 
     private void UpdateTimer()
     {
-        var on = _started && _view.IsVisible;
+        var on = _started && _view.IsVisible && _view.Section.IsExpanded;
         if (on == _timer.IsEnabled) return;
         _timer.IsEnabled = on;
         _lastCpu = null;

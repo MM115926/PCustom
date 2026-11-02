@@ -36,6 +36,9 @@ public sealed class AppSettings
 
     public ClockSettings Clock { get; set; } = new();
 
+    /// <summary>Panel modules folded to their header (module ids).</summary>
+    public List<string> CollapsedSections { get; set; } = new();
+
     public bool IsModuleEnabled(string id) =>
         Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram" or "claude" or "pcstats";
 }
