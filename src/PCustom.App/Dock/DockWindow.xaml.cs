@@ -78,6 +78,7 @@ public partial class DockWindow : Window
     private (IntPtr Window, int MonitorBottom)? _liftedStart;
     private bool _keyHold;
     private IntPtr _keyHoldForeground;
+    private ContextMenu? _openMenu;
 
     public IntPtr MonitorHandle => _monitor;
     private PixelRect _trayHost;
@@ -204,6 +205,7 @@ public partial class DockWindow : Window
         var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)
             || (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
         if (_ticks % ShellFlyoutCheckEveryTicks == 0) _shellFlyoutOpen = ShellFlyoutOpen();
+        CloseMenuOnOutsideClick(p, shown, monitor);
         UpdateKeyHold(p, shown, monitor);
         var hold = _debugHold || _shellFlyoutOpen
             || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
@@ -294,7 +296,11 @@ public partial class DockWindow : Window
         Animate(1, ShowDuration, EasingMode.EaseOut);
     }
 
-    private void Conceal() => Animate(0, HideDuration, EasingMode.EaseIn);
+    private void Conceal()
+    {
+        CloseMenu();
+        Animate(0, HideDuration, EasingMode.EaseIn);
+    }
 
     private void Animate(double to, TimeSpan duration, EasingMode mode)
     {
@@ -600,9 +606,7 @@ public partial class DockWindow : Window
             };
             menu.Items.Add(close);
         }
-        menu.Opened += (_, _) => _menuOpen = true;
-        menu.Closed += (_, _) => _menuOpen = false;
-        menu.IsOpen = true;
+        OpenMenu(menu);
     }
 
     // What pinning a running, unpinned app stores: its package app id, else its executable.
@@ -651,25 +655,71 @@ public partial class DockWindow : Window
             };
             menu.Items.Add(item);
         }
+        OpenMenu(menu);
+    }
+
+    // The dock never activates, so a WPF context menu does not close on an outside click by itself:
+    // CloseMenuOnOutsideClick and Conceal close it.
+    private void OpenMenu(ContextMenu menu)
+    {
+        CloseMenu();
         menu.Opened += (_, _) => _menuOpen = true;
-        menu.Closed += (_, _) => _menuOpen = false;
+        menu.Closed += (_, _) =>
+        {
+            _menuOpen = false;
+            if (_openMenu == menu) _openMenu = null;
+        };
+        _openMenu = menu;
         menu.IsOpen = true;
     }
 
-    /// <summary>Windows key tapped: show the dock until the key is tapped again, Escape, a click
-    /// outside it, or another window comes to the front.</summary>
+    private void CloseMenu()
+    {
+        if (_openMenu is { } menu) menu.IsOpen = false;
+        _openMenu = null;
+        _menuOpen = false;
+    }
+
+    private void CloseMenuOnOutsideClick(Native.POINT p, bool shown, PixelRect monitor)
+    {
+        if (_openMenu is not { IsOpen: true } menu) return;
+        var clicked = (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_LBUTTON) & 0x8000) != 0
+            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_RBUTTON) & 0x8000) != 0;
+        if (!clicked || menu.IsMouseOver) return;
+        if (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor)) return;
+        CloseMenu();
+    }
+
+    /// <summary>Windows key tapped: shown dock → hide it (and its menu); hidden → show it until the
+    /// key is tapped again, Escape, a click outside it, or another window comes to the front.</summary>
     public void ToggleFromKey()
     {
-        if (_keyHold)
+        if (_hover.State == HoverState.Expanded)
         {
-            _keyHold = false;
+            HideNow();
             return;
         }
         _keyHold = true;
         _keyHoldForeground = Native.GetForegroundWindow();
     }
 
-    public void ReleaseKeyHold() => _keyHold = false;
+    /// <summary>Escape, or the key went to another monitor's dock.</summary>
+    public void ReleaseKeyHold()
+    {
+        if (!_keyHold && _openMenu is null) return;
+        HideNow();
+    }
+
+    private void HideNow()
+    {
+        _keyHold = false;
+        _debugHold = false;
+        CloseMenu();
+        OverflowRow.Visibility = Visibility.Collapsed;
+        if (_hover.State != HoverState.Expanded) return;
+        _hover.ForceCollapse();
+        Conceal();
+    }
 
     private void UpdateKeyHold(Native.POINT p, bool shown, PixelRect monitor)
     {
