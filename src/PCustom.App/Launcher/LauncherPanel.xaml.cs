@@ -145,9 +145,11 @@ public partial class LauncherPanel : Window
     {
         Frozen(Color.FromRgb(0xD9, 0x77, 0x57)), Frozen(Color.FromRgb(0x4F, 0xC3, 0xF7)),
         Frozen(Color.FromRgb(0xB3, 0x9D, 0xDB)), Frozen(Color.FromRgb(0x81, 0xC7, 0x84)),
-        Frozen(Color.FromRgb(0xFF, 0xD5, 0x4F)), Frozen(Color.FromRgb(0x90, 0x90, 0x90)),
+        Frozen(Color.FromRgb(0xFF, 0xD5, 0x4F)), Frozen(Color.FromRgb(0xF0, 0x62, 0x92)),
+        Frozen(Color.FromRgb(0x4D, 0xB6, 0xAC)), Frozen(Color.FromRgb(0xFF, 0x8A, 0x65)),
+        Frozen(Color.FromRgb(0x79, 0x86, 0xCB)), Frozen(Color.FromRgb(0xAE, 0xD5, 0x81)),
+        Frozen(Color.FromRgb(0xBA, 0x68, 0xC8)), Frozen(Color.FromRgb(0x90, 0xA4, 0xAE)),
     };
-    private const int MaxSlices = 5;
 
     private bool _usageLoading;
     private UsageReport? _usage;
@@ -183,6 +185,8 @@ public partial class LauncherPanel : Window
 
     private static string Sessions(int n) => n == 1 ? "1 sesión" : $"{n} sesiones";
 
+    private static string Projects(int n) => n == 1 ? "1 proyecto" : $"{n} proyectos";
+
     private static void ShowLeft(ProgressBar bar, TextBlock text, LimitWindow? window, DateTimeOffset now)
     {
         if (window is null)
@@ -191,10 +195,10 @@ public partial class LauncherPanel : Window
             text.Text = "—";
             return;
         }
-        var left = window.LeftPercent(now);
-        bar.Value = left;
-        bar.Foreground = ClaudeUsageReader.LeftBrush(left);
-        text.Text = string.Format(Es, "{0:0}%", left);
+        var used = 100 - window.LeftPercent(now);
+        bar.Value = used;
+        bar.Foreground = ClaudeUsageReader.UsedBrush(used);
+        text.Text = string.Format(Es, "{0:0}%", used);
     }
 
     private void OnUsageTabClick(object sender, RoutedEventArgs e)
@@ -213,8 +217,8 @@ public partial class LauncherPanel : Window
         }
 
         var now = DateTimeOffset.Now;
-        FiveHourDetail.Text = LimitLine("5 horas", _limits?.FiveHour, now);
-        WeekDetail.Text = LimitLine("Semana", _limits?.Week, now);
+        (FiveHourDetail.Text, FiveHourRenew.Text) = LimitLines("5 horas", _limits?.FiveHour, now);
+        (WeekDetail.Text, WeekRenew.Text) = LimitLines("Semana", _limits?.Week, now);
 
         if (_usage is not { } usage)
         {
@@ -236,24 +240,22 @@ public partial class LauncherPanel : Window
         DonutCaption.Text = "tokens";
         UsageLegend.ItemsSource = slices;
         UsageEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        UsageSessions.Text = $"{Sessions(period.Sessions)} {label}"
-                             + (tab == UsageTodayTab || usage.Summary.TopProjectToday is null
-                                 ? ""
-                                 : $" · hoy, sobre todo en {usage.Summary.TopProjectToday}");
+        UsageSessions.Text = $"{Sessions(period.Sessions)} {label} · {Projects(slices.Count)}";
     }
 
-    // The largest projects get their own slice; the rest share one.
+    // Every project gets its own slice, largest first; colours repeat after a dozen.
     private static List<UsageSliceVm> Slices(IReadOnlyList<ProjectTokens> projects)
     {
         var total = projects.Sum(p => p.Tokens);
         if (total == 0) return new List<UsageSliceVm>();
-        var shown = projects.Count > MaxSlices + 1 ? projects.Take(MaxSlices).ToList() : projects.ToList();
-        var rest = projects.Skip(shown.Count).Sum(p => p.Tokens);
-        var slices = shown.Select((p, i) => (p.Project, p.Tokens, SliceBrushes[i % (SliceBrushes.Length - 1)])).ToList();
-        if (rest > 0) slices.Add(("Otros", rest, SliceBrushes[^1]));
-        return slices.Select(s => new UsageSliceVm(s.Item1, s.Item2, s.Item3,
-            string.Format(Es, "{0:0} %", 100.0 * s.Item2 / total),
-            $"{ClaudeUsage.FormatTokens(s.Item2, Es)} tokens")).ToList();
+        return projects.Select((p, i) => new UsageSliceVm(p.Project, p.Tokens, SliceBrushes[i % SliceBrushes.Length],
+            Share(p.Tokens, total), $"{p.Project}: {ClaudeUsage.FormatTokens(p.Tokens, Es)} tokens")).ToList();
+    }
+
+    private static string Share(long part, long total)
+    {
+        var pct = 100.0 * part / total;
+        return pct < 1 ? "<1 %" : string.Format(Es, "{0:0} %", pct);
     }
 
     private void DrawDonut(IReadOnlyList<(long Tokens, Brush Brush)> slices)
@@ -302,18 +304,15 @@ public partial class LauncherPanel : Window
     private static Point PointAt(Point center, double radius, double angle) =>
         new(center.X + radius * Math.Cos(angle), center.Y + radius * Math.Sin(angle));
 
-    private static string LimitLine(string name, LimitWindow? window, DateTimeOffset now)
+    private static (string Line, string Renew) LimitLines(string name, LimitWindow? window, DateTimeOffset now)
     {
-        if (window is null) return $"{name}: sin datos todavía";
-        var text = string.Format(Es, "{0}: queda {1:0} %", name, window.LeftPercent(now));
-        if (window.ResetsAt is { } at && at > now)
-        {
-            var local = at.ToLocalTime();
-            text += local.Date == now.ToLocalTime().Date
-                ? $" · se renueva a las {local:HH:mm}"
-                : $" · se renueva el {local.ToString("dddd", Es)} a las {local:HH:mm}";
-        }
-        return text;
+        if (window is null) return ($"{name}: sin datos", "");
+        var line = string.Format(Es, "{0}: {1:0} % gastado", name, 100 - window.LeftPercent(now));
+        if (window.ResetsAt is not { } at || at <= now) return (line, "");
+        var local = at.ToLocalTime();
+        return (line, local.Date == now.ToLocalTime().Date
+            ? $"se renueva a las {local:HH:mm}"
+            : $"se renueva el {local.ToString("dddd", Es)} a las {local:HH:mm}");
     }
 
     public void HideMenu()

@@ -220,7 +220,7 @@
                         <Button x:Name="UsageTotalTab" Style="{StaticResource UsageTab}" Content="Total" Click="OnUsageTabClick"/>
                     </StackPanel>
                     <DockPanel>
-                        <Grid DockPanel.Dock="Left" Width="112" Height="112" Margin="0,0,14,0" VerticalAlignment="Top">
+                        <Grid DockPanel.Dock="Left" Width="112" Height="112" Margin="0,0,14,0">
                             <Canvas x:Name="Donut" Width="112" Height="112"/>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock x:Name="DonutTotal" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"
@@ -230,31 +230,41 @@
                             </StackPanel>
                         </Grid>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="UsageEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap"
-                                       Text="Sin uso en este periodo." Visibility="Collapsed"/>
-                            <ItemsControl x:Name="UsageLegend">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,2">
-                                            <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
-                                                     Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="11"
-                                                       Style="{StaticResource SubtleText}" Margin="6,0,0,0"/>
-                                            <TextBlock Text="{Binding Name}" FontSize="11.5" TextTrimming="CharacterEllipsis"
-                                                       Foreground="{StaticResource TextPrimary}" ToolTip="{Binding Detail}"/>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </DockPanel>
-                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,8,0,0">
-                        <StackPanel>
                             <TextBlock x:Name="FiveHourDetail" FontSize="11.5" Foreground="{StaticResource TextPrimary}"/>
-                            <TextBlock x:Name="WeekDetail" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,3,0,0"/>
+                            <TextBlock x:Name="FiveHourRenew" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                            <TextBlock x:Name="WeekDetail" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="WeekRenew" Style="{StaticResource SubtleText}" FontSize="10.5"/>
                             <TextBlock x:Name="UsageSessions" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
+                    </DockPanel>
+                    <!-- Every project, two columns; the wheel scrolls a long list. -->
+                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,6,0,0">
+                        <Grid>
+                            <TextBlock x:Name="UsageEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap"
+                                       Text="Sin uso en este periodo." Visibility="Collapsed"/>
+                            <ScrollViewer MaxHeight="152" VerticalScrollBarVisibility="Hidden">
+                                <ItemsControl x:Name="UsageLegend">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,2,10,2" ToolTip="{Binding Detail}" Background="Transparent">
+                                                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
+                                                         Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="10.5"
+                                                           Style="{StaticResource SubtleText}" Margin="4,0,0,0"/>
+                                                <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{StaticResource TextPrimary}"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
                 </StackPanel>
 
