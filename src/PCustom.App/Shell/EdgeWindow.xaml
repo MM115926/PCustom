@@ -11,8 +11,8 @@
     <Grid>
         <Border x:Name="Strip" Background="#66FFFFFF">
             <Grid>
-                <!-- Pending messages: a centered segment, half the strip's length. -->
-                <Border x:Name="PendingFill" Visibility="Collapsed" IsHitTestVisible="False"
+                <!-- Lit segment, half the strip's length: light gray, green while messages are pending. -->
+                <Border x:Name="PendingFill" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="1.5"
                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <!-- Grip dots, shown only on the move handle. -->
                 <StackPanel x:Name="Grip" Visibility="Collapsed" IsHitTestVisible="False"
