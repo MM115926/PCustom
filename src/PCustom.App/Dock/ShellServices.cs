@@ -33,6 +33,7 @@ internal sealed class ShellServices : IDisposable
         Manager = new ShellManager(config);
 
         _promotedTrayPaths = ReadPromotedTrayPaths();
+        ForgetStaleCloakHook();
         Manager.Tasks.Initialize(true);
         ((INotifyCollectionChanged)Manager.NotificationArea.TrayIcons).CollectionChanged += OnTrayIconsChanged;
         Manager.NotificationArea.Initialize();
@@ -53,7 +54,24 @@ internal sealed class ShellServices : IDisposable
     public void ReloadTasks()
     {
         Manager.Tasks.Dispose();
+        ForgetStaleCloakHook();
         Manager.Tasks.Initialize(true);
+    }
+
+    // TasksService keeps its cloak WinEvent hook in a static field that Dispose unhooks but does not
+    // clear (ManagedShell 0.0.374), so a second Initialize in this process would skip re-hooking and
+    // windows cloaked/uncloaked later (virtual desktops, UWP frames) would never update. Only called
+    // when no TasksService of ours is initialized, so the stored handle is already unhooked.
+    private static void ForgetStaleCloakHook()
+    {
+        var field = typeof(TasksService).GetField("cloakEventHook",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        if (field?.GetValue(null) is not IntPtr hook)
+        {
+            Log.Info("dock: cloak hook field not found; cloak tracking may stop after a reload");
+            return;
+        }
+        if (hook != IntPtr.Zero) field.SetValue(null, IntPtr.Zero);
     }
 
     public void Dispose()

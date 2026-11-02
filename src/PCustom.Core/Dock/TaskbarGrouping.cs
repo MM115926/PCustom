@@ -34,9 +34,34 @@ public static class TaskbarGrouping
         return "";
     }
 
-    /// <summary>A window belongs to a pin when their AppUserModelIDs or their executable paths match.</summary>
-    public static bool Matches(PinKey pin, WindowInfo window) =>
-        SameNonEmpty(pin.AppId, window.AppId) || SameNonEmpty(pin.ExePath, window.ExePath);
+    /// <summary>The AppUserModelID the native taskbar gives File Explorer (its pinned shortcut carries it).</summary>
+    public const string ExplorerAppId = "Microsoft.Windows.Explorer";
+
+    /// <summary>
+    /// The app id a window is grouped by: its own, else File Explorer's for explorer.exe windows,
+    /// which carry none of their own.
+    /// </summary>
+    public static string? EffectiveAppId(string? appId, string? exePath)
+    {
+        if (!string.IsNullOrWhiteSpace(appId)) return appId;
+        if (!string.IsNullOrWhiteSpace(exePath)
+            && string.Equals(Path.GetFileName(exePath.Trim()), "explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExplorerAppId;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A window belongs to a pin by AppUserModelID when both carry one (Chrome profiles share
+    /// chrome.exe but not their id); otherwise by executable path.
+    /// </summary>
+    public static bool Matches(PinKey pin, WindowInfo window)
+    {
+        if (!string.IsNullOrWhiteSpace(pin.AppId) && !string.IsNullOrWhiteSpace(window.AppId))
+            return SameNonEmpty(pin.AppId, window.AppId);
+        return SameNonEmpty(pin.ExePath, window.ExePath);
+    }
 
     /// <summary>
     /// Pins first, in their order, each with the windows that match it (a window goes to the first
