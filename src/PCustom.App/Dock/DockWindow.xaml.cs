@@ -35,9 +35,15 @@ public partial class DockWindow : Window
     private const int FullscreenCheckEveryTicks = 25;
     private const int DebugCheckEveryTicks = 30;
     private const int ShellFlyoutCheckEveryTicks = 4;
-    private static readonly HashSet<string> ShellFlyoutHosts = new(StringComparer.OrdinalIgnoreCase)
+    // Start sits this much higher than where Windows puts it for its own 48 DIP taskbar.
+    private const double StartLiftDip = 10;
+    private enum ShellHost { None, Start, Flyout }
+    private static readonly Dictionary<string, ShellHost> ShellHosts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost", "ShellHost",
+        ["StartMenuExperienceHost"] = ShellHost.Start,
+        ["SearchHost"] = ShellHost.Start,
+        ["ShellExperienceHost"] = ShellHost.Flyout,
+        ["ShellHost"] = ShellHost.Flyout,
     };
     private static readonly TimeSpan Grace = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan ShowDuration = TimeSpan.FromMilliseconds(180);
@@ -62,7 +68,11 @@ public partial class DockWindow : Window
     private bool _debugHold;
     private bool _refreshQueued;
     private bool _shellFlyoutOpen;
-    private readonly Dictionary<uint, bool> _shellPids = new();
+    private readonly Dictionary<uint, ShellHost> _shellPids = new();
+    private readonly IntPtr _monitor;
+    private readonly bool _isPrimary;
+    private readonly TaskbarAppsMode _appsMode;
+    private (IntPtr Window, int MonitorBottom)? _liftedStart;
     private PixelRect _trayHost;
 
     // Reveal animation: 0 = parked below the screen (window hidden), 1 = shown.
@@ -74,17 +84,30 @@ public partial class DockWindow : Window
     private IEasingFunction _revealEase = new CubicEase();
     private bool _animating;
 
-    internal DockWindow(ShellServices services, PinCatalog catalog, AppSettings settings, SettingsStore store)
+    internal DockWindow(ShellServices services, PinCatalog catalog, AppSettings settings, SettingsStore store,
+        IntPtr monitor, bool isPrimary, TaskbarAppsMode appsMode)
     {
         InitializeComponent();
         _services = services;
         _catalog = catalog;
         _settings = settings;
         _store = store;
+        _monitor = monitor;
+        _isPrimary = isPrimary;
+        _appsMode = appsMode;
 
         TaskItems.ItemsSource = _items;
-        TrayIcons.ItemsSource = services.Tray.PinnedIcons;
-        OverflowIcons.ItemsSource = services.Tray.UnpinnedIcons;
+        if (isPrimary)
+        {
+            TrayIcons.ItemsSource = services.Tray.PinnedIcons;
+            OverflowIcons.ItemsSource = services.Tray.UnpinnedIcons;
+        }
+        else
+        {
+            // Like Windows' secondary taskbars: tasks and clock, no notification area.
+            TrayIcons.Visibility = Visibility.Collapsed;
+            OverflowButton.Visibility = Visibility.Collapsed;
+        }
         services.WindowsChanged += (_, _) => QueueRefresh();
         _timer.Tick += OnTick;
         _clockTimer.Tick += (_, _) => UpdateClock();
@@ -140,6 +163,7 @@ public partial class DockWindow : Window
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();
+        UnliftStart();
         // Static event: without this a closed dock stays alive and keeps repositioning a dead handle.
         SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
         _hwnd = IntPtr.Zero;
@@ -159,12 +183,12 @@ public partial class DockWindow : Window
     private void OnTick(object? sender, EventArgs e)
     {
         _ticks++;
-        if (_ticks % DebugCheckEveryTicks == 0) CheckDebugFlags();
+        if (_isPrimary && _ticks % DebugCheckEveryTicks == 0) CheckDebugFlags();
         if (_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
         if (_fullscreenHidden) return;
 
         Native.GetCursorPos(out var p);
-        var (monitor, _) = ForegroundReader.Primary();
+        var (monitor, _) = ForegroundReader.Of(_monitor);
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
         _lastCursor = p;
@@ -182,28 +206,59 @@ public partial class DockWindow : Window
 
     private static double Square(double v) => v * v;
 
-    // Start (Win key), search, quick settings or the notification center is in front: the native
-    // taskbar shows under them, so the dock does too. Matched by host process, cached per pid.
+    // Start (Win key), search, quick settings or the notification center is in front on this
+    // monitor: the native taskbar shows under them, so the dock does too. Matched by host process,
+    // cached per pid.
     private bool ShellFlyoutOpen()
     {
         var fg = Native.GetForegroundWindow();
         if (fg == IntPtr.Zero) return false;
         Native.GetWindowThreadProcessId(fg, out var pid);
-        if (!_shellPids.TryGetValue(pid, out var isShell))
+        if (!_shellPids.TryGetValue(pid, out var host))
         {
             if (_shellPids.Count > 256) _shellPids.Clear(); // pids get reused; keep the cache small
             try
             {
                 using var p = Process.GetProcessById((int)pid);
-                isShell = ShellFlyoutHosts.Contains(p.ProcessName);
+                host = ShellHosts.GetValueOrDefault(p.ProcessName, ShellHost.None);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                isShell = false;
+                host = ShellHost.None;
             }
-            _shellPids[pid] = isShell;
+            _shellPids[pid] = host;
         }
-        return isShell;
+        if (host == ShellHost.None) return false;
+        if (Native.MonitorFromWindow(fg, Native.MONITOR_DEFAULTTONEAREST) != _monitor) return false;
+        if (host == ShellHost.Start) LiftStart(fg);
+        return true;
+    }
+
+    // Start's host window reaches the monitor bottom and draws the menu above a band it keeps for
+    // the taskbar; moving the window up moves the menu with it. Windows keeps the moved position
+    // across openings, so the target is absolute and the window goes back down when the dock closes.
+    private void LiftStart(IntPtr start)
+    {
+        Native.GetWindowRect(start, out var r);
+        var (monitor, _) = ForegroundReader.Of(_monitor);
+        var lift = (int)Math.Round(StartLiftDip * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        var dy = monitor.Bottom - lift - r.Bottom;
+        if (dy == 0) return;
+        Native.SetWindowPos(start, IntPtr.Zero, r.Left, r.Top + dy, 0, 0,
+            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
+        _liftedStart = (start, monitor.Bottom);
+    }
+
+    private void UnliftStart()
+    {
+        if (_liftedStart is not var (start, bottom) || !TaskbarNative.IsWindow(start)) return;
+        Native.GetWindowRect(start, out var r);
+        if (r.Bottom != bottom)
+        {
+            Native.SetWindowPos(start, IntPtr.Zero, r.Left, r.Top + (bottom - r.Bottom), 0, 0,
+                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
+        }
+        _liftedStart = null;
     }
 
     // Another app's context menu (e.g. a tray icon's) is open: keep the dock up under it.
@@ -271,7 +326,7 @@ public partial class DockWindow : Window
 
     private PixelRect CurrentRect(double reveal)
     {
-        var (monitor, workArea) = ForegroundReader.Primary();
+        var (monitor, workArea) = ForegroundReader.Of(_monitor);
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         return DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, reveal);
     }
@@ -280,7 +335,7 @@ public partial class DockWindow : Window
     private void Reposition()
     {
         if (_hwnd == IntPtr.Zero) return;
-        var (monitor, workArea) = ForegroundReader.Primary();
+        var (monitor, workArea) = ForegroundReader.Of(_monitor);
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         DockRoot.MaxWidth = Math.Max(200, (workArea.Right - workArea.Left) / scale - 2 * MarginDip);
         var r = DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, _reveal);
@@ -288,7 +343,7 @@ public partial class DockWindow : Window
             Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
         DockRoot.Opacity = _reveal;
         var shown = DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, 1);
-        if (shown != _trayHost)
+        if (_isPrimary && shown != _trayHost)
         {
             _trayHost = shown;
             UpdateTrayHost(shown);
@@ -310,7 +365,7 @@ public partial class DockWindow : Window
     private void UpdateFullscreen()
     {
         Native.SHQueryUserNotificationState(out var state);
-        var (monitor, _) = ForegroundReader.Primary();
+        var (monitor, _) = ForegroundReader.Of(_monitor);
         var foreground = ForegroundReader.Read();
         var fullscreen = FullscreenPolicy.ShouldHide(foreground, monitor, state);
         if (fullscreen == _fullscreenHidden) return;
@@ -384,6 +439,7 @@ public partial class DockWindow : Window
         var infos = new List<WindowInfo>();
         foreach (var w in appWindows)
         {
+            if (!TaskbarApps.ShowsOn(_appsMode, _isPrimary, w.HMonitor == _monitor)) continue;
             if (!byHandle.TryAdd(w.Handle, w)) continue;
             infos.Add(new WindowInfo(w.Handle, AppIdOf(w), w.WinFileName, w.IsMinimized));
             w.PropertyChanged -= OnWindowPropertyChanged;
@@ -421,7 +477,8 @@ public partial class DockWindow : Window
     private void OnWindowPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ApplicationWindow.State) or nameof(ApplicationWindow.Icon)
-            or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.ShowInTaskbar))
+            or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.ShowInTaskbar)
+            or nameof(ApplicationWindow.HMonitor))
         {
             QueueRefresh();
         }

@@ -36,6 +36,27 @@ internal static class TaskbarRecovery
         return IntPtr.Zero;
     }
 
+    /// <summary>Explorer's taskbars on the other monitors (Shell_SecondaryTrayWnd).</summary>
+    public static List<IntPtr> FindExplorerSecondaryTrays()
+    {
+        var result = new List<IntPtr>();
+        var shell = TaskbarNative.GetShellWindow();
+        if (shell == IntPtr.Zero) return result;
+        Native.GetWindowThreadProcessId(shell, out var shellPid);
+        var h = IntPtr.Zero;
+        while ((h = TaskbarNative.FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+        {
+            Native.GetWindowThreadProcessId(h, out var pid);
+            if (pid == shellPid) result.Add(h);
+        }
+        return result;
+    }
+
+    private static void ShowSecondaryTrays()
+    {
+        foreach (var h in FindExplorerSecondaryTrays()) TaskbarNative.ShowWindowAsync(h, TaskbarNative.SW_SHOWNA);
+    }
+
     /// <summary>The Shell_TrayWnd that ManagedShell's tray service created in this process, if any.</summary>
     public static IntPtr FindOwnTray()
     {
@@ -75,6 +96,7 @@ internal static class TaskbarRecovery
         {
             var tray = FindExplorerTray();
             if (tray != IntPtr.Zero) TaskbarNative.ShowWindowAsync(tray, TaskbarNative.SW_SHOWNA);
+            ShowSecondaryTrays();
         }
         catch (Exception)
         {
@@ -110,6 +132,7 @@ internal static class TaskbarRecovery
 
         SetState(tray, state);
         TaskbarNative.ShowWindowAsync(tray, TaskbarNative.SW_SHOWNA);
+        ShowSecondaryTrays();
         if (broadcastTaskbarCreated)
         {
             TaskbarNative.SendNotifyMessage(TaskbarNative.HWND_BROADCAST,
