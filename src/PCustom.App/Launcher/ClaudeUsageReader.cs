@@ -43,11 +43,53 @@ internal sealed class ClaudeUsageReader
     public static string LimitsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "pcustom-limits.json");
 
+    /// <summary>
+    /// PCustom's own record of the usage, kept next to Claude Code's files (it outlives a reinstall of
+    /// PCustom): Claude Code deletes old transcripts, the record keeps their totals.
+    /// </summary>
+    public static string LedgerPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "pcustom-usage.json");
+
+    private static Timer? _background;
+
+    /// <summary>
+    /// Keeps the record current even when the menu is never opened, so sessions are saved before
+    /// Claude Code deletes their transcripts: shortly after startup, then every few hours.
+    /// </summary>
+    public static void StartBackground() =>
+        _background ??= new Timer(_ =>
+        {
+            try
+            {
+                Shared.Refresh();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("claude usage: background", ex);
+            }
+        }, null, TimeSpan.FromMinutes(2), TimeSpan.FromHours(6));
+
+    private bool _restored;
+    private bool _dirty;
+
     /// <summary>Reads what was added since the last call. Thread-safe; slow on the first call.</summary>
     public UsageReport Refresh()
     {
         lock (_gate)
         {
+            if (!_restored)
+            {
+                _restored = true;
+                _dirty = true;
+                try
+                {
+                    if (File.Exists(LedgerPath)) _tally.Restore(UsageLedger.Parse(File.ReadAllText(LedgerPath)));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Error("claude usage: read record", ex);
+                }
+            }
             if (Directory.Exists(_root))
             {
                 foreach (var file in Directory.EnumerateFiles(_root, "*.jsonl", SearchOption.AllDirectories))
@@ -62,10 +104,24 @@ internal sealed class ClaudeUsageReader
                     }
                 }
             }
+            if (_dirty) SaveLedger();
             var now = DateTimeOffset.Now;
-            var summary = _tally.Summarize(now);
-            summary = summary with { TopProjectToday = summary.TopProjectToday is { } p ? NameOf(p) : null };
-            return new UsageReport(summary, _tally.Breakdown(now, NameOf));
+            return new UsageReport(_tally.Summarize(now, NameOf), _tally.Breakdown(now, NameOf));
+        }
+    }
+
+    private void SaveLedger()
+    {
+        try
+        {
+            var tmp = LedgerPath + ".tmp";
+            File.WriteAllText(tmp, UsageLedger.Serialize(_tally.Export(NameOf)));
+            File.Move(tmp, LedgerPath, overwrite: true);
+            _dirty = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("claude usage: save record", ex);
         }
     }
 
@@ -126,7 +182,7 @@ internal sealed class ClaudeUsageReader
             && ClaudeUsage.Cwd(Encoding.UTF8.GetString(bytes)) is { Length: > 0 } cwd)
             _projectNames[project] = Path.GetFileName(cwd.TrimEnd('\\')) is { Length: > 0 } name ? name : cwd;
         if (bytes.IndexOf(UsageMark) < 0) return;
-        if (ClaudeUsage.Parse(Encoding.UTF8.GetString(bytes)) is { } entry) _tally.Add(project, session, entry);
+        if (ClaudeUsage.Parse(Encoding.UTF8.GetString(bytes)) is { } entry && _tally.Add(project, session, entry)) _dirty = true;
     }
 
     // projects/<project>/<session>.jsonl, or projects/<project>/<session>/subagents/<agent>.jsonl.

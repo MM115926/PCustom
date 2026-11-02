@@ -101,6 +101,8 @@ public partial class App : Application
         _clock = new ClockHost(settings, store);
         window.SettingsChanged += _clock.Apply;
         _clock.Apply();
+
+        ClaudeUsageReader.StartBackground();
     }
 
     /// <summary>
