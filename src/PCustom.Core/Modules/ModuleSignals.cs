@@ -18,6 +18,10 @@ public sealed class ModuleSignalAggregator
 
     public bool HasPending => _modules.Any(m => _enabled.Contains(m.Id) && m.HasPending);
 
+    /// <summary>Enabled modules with pending items, in the order they were added.</summary>
+    public IReadOnlyList<string> PendingIds =>
+        _modules.Where(m => _enabled.Contains(m.Id) && m.HasPending).Select(m => m.Id).ToList();
+
     public void Add(IModuleSignals module)
     {
         _modules.Add(module);
