@@ -9,7 +9,15 @@
         Foreground="{StaticResource TextPrimary}"
         Width="6" Height="70">
     <Grid>
-        <Border x:Name="Strip" Background="#66FFFFFF"/>
+        <Border x:Name="Strip" Background="#66FFFFFF">
+            <!-- Grip dots, shown only on the move handle. -->
+            <StackPanel x:Name="Grip" Visibility="Collapsed" IsHitTestVisible="False"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Ellipse Width="3" Height="3" Margin="1.5" Fill="#B3FFFFFF"/>
+                <Ellipse Width="3" Height="3" Margin="1.5" Fill="#B3FFFFFF"/>
+                <Ellipse Width="3" Height="3" Margin="1.5" Fill="#B3FFFFFF"/>
+            </StackPanel>
+        </Border>
         <Border x:Name="PanelRoot" Visibility="Collapsed" Opacity="0"
                 Background="#66202024" BorderBrush="{StaticResource Divider}" BorderThickness="1"
                 Padding="14,10,14,12">
