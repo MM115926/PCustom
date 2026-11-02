@@ -21,6 +21,19 @@ public class ChatTrackerTests
     }
 
     [Fact]
+    public void Dismissed_message_does_not_come_back_while_its_toast_remains()
+    {
+        var t = new ChatTracker(ChatTracker.IsWhatsApp);
+        var toasts = new[] { Toast(1, Wa, "A", 1), Toast(2, Wa, "B", 2) };
+        t.Apply(toasts);
+        Assert.True(t.Dismiss(1));
+        Assert.False(t.Dismiss(1));
+        var u = t.Apply(toasts);
+        Assert.False(u.Changed);
+        Assert.Equal(new[] { "B" }, t.Messages.Select(m => m.Title));
+    }
+
+    [Fact]
     public void Later_additions_count_as_new_and_go_on_top()
     {
         var t = new ChatTracker(ChatTracker.IsWhatsApp);

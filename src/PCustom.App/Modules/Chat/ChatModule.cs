@@ -46,6 +46,7 @@ public sealed class ChatModule : IWidgetModule
         _view = view;
         _launchTarget = launchTarget;
         _view.MessageClicked += (_, _) => OnMessageClicked();
+        _view.MessageDismissed += (_, id) => OnMessageDismissed(id);
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
@@ -116,6 +117,7 @@ public sealed class ChatModule : IWidgetModule
     {
         var now = DateTimeOffset.Now;
         return _tracker.Messages.Select(m => new MessageVm(
+            m.Id,
             m.Title,
             m.Body,
             AvatarStyle.TimeText(m.Time, now),
@@ -131,16 +133,27 @@ public sealed class ChatModule : IWidgetModule
 
     private void MarkRead()
     {
-        foreach (var m in _tracker.Messages.ToList())
+        foreach (var m in _tracker.Messages.ToList()) RemoveToast(m.Id);
+    }
+
+    private void OnMessageDismissed(uint id)
+    {
+        var hadPending = HasPending;
+        RemoveToast(id);
+        if (!_tracker.Dismiss(id)) return;
+        _view.Render(BuildViewModels());
+        if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RemoveToast(uint id)
+    {
+        try
         {
-            try
-            {
-                _source.Remove(m.Id);
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"{Id} remove toast", ex);
-            }
+            _source.Remove(id);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"{Id} remove toast", ex);
         }
     }
 

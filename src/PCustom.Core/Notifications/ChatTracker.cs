@@ -35,6 +35,12 @@ public sealed class ChatTracker
         _messages.Clear();
     }
 
+    /// <summary>
+    /// Drops one message from the list. Its toast stays known, so it does not come back on the next
+    /// <see cref="Apply"/> even if removing it from the Action Center failed.
+    /// </summary>
+    public bool Dismiss(uint id) => _messages.RemoveAll(m => m.Id == id) > 0;
+
     public TrackerUpdate Apply(IReadOnlyList<RawToast> toasts)
     {
         var mine = toasts
