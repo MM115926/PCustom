@@ -8,6 +8,8 @@
         <TextBlock Text="Posición" Style="{StaticResource ModuleHeader}" Margin="0,0,0,4"/>
         <CheckBox x:Name="MoveSwitch" Style="{StaticResource Switch}" Content="Mover"
                   Click="OnMoveClick"/>
+        <CheckBox x:Name="AlwaysOpen" Style="{StaticResource Switch}" Content="Siempre abierta"
+                  Click="OnChanged"/>
         <CheckBox x:Name="Startup" Style="{StaticResource Switch}" Content="Iniciar con Windows"
                   Click="OnChanged"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>

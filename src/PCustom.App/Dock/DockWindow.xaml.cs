@@ -29,11 +29,16 @@ namespace PCustom.App.Dock;
 /// </summary>
 public partial class DockWindow : Window
 {
-    private const double MarginDip = 8;
+    private const double MarginDip = 4;
     private const int RevealDepthPx = 2;
     private const double RestThresholdDip = 12;
     private const int FullscreenCheckEveryTicks = 25;
     private const int DebugCheckEveryTicks = 30;
+    private const int ShellFlyoutCheckEveryTicks = 4;
+    private static readonly HashSet<string> ShellFlyoutHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost", "ShellHost",
+    };
     private static readonly TimeSpan Grace = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan ShowDuration = TimeSpan.FromMilliseconds(180);
     private static readonly TimeSpan HideDuration = TimeSpan.FromMilliseconds(140);
@@ -56,6 +61,8 @@ public partial class DockWindow : Window
     private bool _menuOpen;
     private bool _debugHold;
     private bool _refreshQueued;
+    private bool _shellFlyoutOpen;
+    private readonly Dictionary<uint, bool> _shellPids = new();
     private PixelRect _trayHost;
 
     // Reveal animation: 0 = parked below the screen (window hidden), 1 = shown.
@@ -165,13 +172,39 @@ public partial class DockWindow : Window
         var shown = _hover.State == HoverState.Expanded;
         var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)
             || (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
-        var hold = _debugHold || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
+        if (_ticks % ShellFlyoutCheckEveryTicks == 0) _shellFlyoutOpen = ShellFlyoutOpen();
+        var hold = _debugHold || _shellFlyoutOpen
+            || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
         if (!_hover.Update(inside || hold, moved, RestThresholdDip * scale, _clock.Elapsed)) return;
         if (_hover.State == HoverState.Expanded) Reveal();
         else Conceal();
     }
 
     private static double Square(double v) => v * v;
+
+    // Start (Win key), search, quick settings or the notification center is in front: the native
+    // taskbar shows under them, so the dock does too. Matched by host process, cached per pid.
+    private bool ShellFlyoutOpen()
+    {
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        Native.GetWindowThreadProcessId(fg, out var pid);
+        if (!_shellPids.TryGetValue(pid, out var isShell))
+        {
+            if (_shellPids.Count > 256) _shellPids.Clear(); // pids get reused; keep the cache small
+            try
+            {
+                using var p = Process.GetProcessById((int)pid);
+                isShell = ShellFlyoutHosts.Contains(p.ProcessName);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                isShell = false;
+            }
+            _shellPids[pid] = isShell;
+        }
+        return isShell;
+    }
 
     // Another app's context menu (e.g. a tray icon's) is open: keep the dock up under it.
     private static bool PopupMenuVisible()
