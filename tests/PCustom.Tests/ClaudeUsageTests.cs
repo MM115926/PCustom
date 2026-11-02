@@ -54,6 +54,20 @@ public class ClaudeUsageTests
     }
 
     [Fact]
+    public void Breakdown_sums_projects_by_name_largest_first()
+    {
+        var now = new DateTimeOffset(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
+        var tally = new UsageTally();
+        tally.Add("dir-a", "s1", new UsageEntry("m1", now, 100));
+        tally.Add("dir-a2", "s2", new UsageEntry("m2", now, 50));
+        tally.Add("dir-b", "s3", new UsageEntry("m3", now, 120));
+        tally.Add("dir-b", "s4", new UsageEntry("m4", now.AddDays(-10), 1000));
+        var b = tally.Breakdown(now, dir => dir.StartsWith("dir-a") ? "A" : "B");
+        Assert.Equal(new[] { new ProjectTokens("A", 150), new ProjectTokens("B", 120) }, b.Today);
+        Assert.Equal(new[] { new ProjectTokens("B", 1120), new ProjectTokens("A", 150) }, b.Total);
+    }
+
+    [Fact]
     public void Tokens_format_short()
     {
         var es = CultureInfo.GetCultureInfo("es-ES");

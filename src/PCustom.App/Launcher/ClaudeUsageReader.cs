@@ -44,7 +44,7 @@ internal sealed class ClaudeUsageReader
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "pcustom-limits.json");
 
     /// <summary>Reads what was added since the last call. Thread-safe; slow on the first call.</summary>
-    public UsageSummary Refresh()
+    public UsageReport Refresh()
     {
         lock (_gate)
         {
@@ -62,10 +62,14 @@ internal sealed class ClaudeUsageReader
                     }
                 }
             }
-            var summary = _tally.Summarize(DateTimeOffset.Now);
-            return summary with { TopProjectToday = summary.TopProjectToday is { } p ? _projectNames.GetValueOrDefault(p, p) : null };
+            var now = DateTimeOffset.Now;
+            var summary = _tally.Summarize(now);
+            summary = summary with { TopProjectToday = summary.TopProjectToday is { } p ? NameOf(p) : null };
+            return new UsageReport(summary, _tally.Breakdown(now, NameOf));
         }
     }
+
+    private string NameOf(string project) => _projectNames.GetValueOrDefault(project, project);
 
     public static ClaudeLimits? ReadLimits()
     {

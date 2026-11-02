@@ -34,46 +34,6 @@ public sealed class ClaudeModule : IWidgetModule
         };
         _view.Dismiss += vm => Dismiss(vm.SessionId);
         _timer.Tick += async (_, _) => await PollAsync();
-        _usageTimer.Tick += async (_, _) => await RefreshUsageAsync();
-        _view.IsVisibleChanged += (_, _) => UpdateUsageTimer();
-        _view.Section.ExpandedChanged += (_, _) => UpdateUsageTimer();
-    }
-
-    // Usage is read only while the panel shows it: the transcripts are large.
-    private readonly DispatcherTimer _usageTimer = new() { Interval = TimeSpan.FromSeconds(30) };
-    private readonly ClaudeUsageReader _usage = ClaudeUsageReader.Shared;
-    private bool _started;
-    private bool _readingUsage;
-
-    private void UpdateUsageTimer()
-    {
-        var on = _started && _view.IsVisible && _view.Section.IsExpanded;
-        if (on == _usageTimer.IsEnabled) return;
-        _usageTimer.IsEnabled = on;
-        if (on) _ = RefreshUsageAsync();
-    }
-
-    private async Task RefreshUsageAsync()
-    {
-        _view.ShowLimits(ClaudeUsageReader.ReadLimits(), DateTimeOffset.Now);
-        if (_readingUsage) return;
-        _readingUsage = true;
-        try
-        {
-            var started = DateTime.UtcNow;
-            var summary = await Task.Run(_usage.Refresh);
-            var took = DateTime.UtcNow - started;
-            if (took > TimeSpan.FromSeconds(1)) Log.Info($"claude usage: read in {took.TotalSeconds:0.0} s");
-            _view.ShowUsage(summary);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("claude usage", ex);
-        }
-        finally
-        {
-            _readingUsage = false;
-        }
     }
 
     public string Id => "claude";
@@ -86,17 +46,13 @@ public sealed class ClaudeModule : IWidgetModule
 
     public void Start()
     {
-        _started = true;
         _timer.Start();
         _ = PollAsync();
-        UpdateUsageTimer();
     }
 
     public void Stop()
     {
-        _started = false;
         _timer.Stop();
-        UpdateUsageTimer();
     }
 
     private async Task PollAsync()

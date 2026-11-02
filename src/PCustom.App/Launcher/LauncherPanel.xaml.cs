@@ -19,6 +19,8 @@ namespace PCustom.App.Launcher;
 internal sealed record SessionVm(ClaudeSession Session, string Title, string Detail, Visibility OpenDot, string Tip,
     double RowOpacity, string PinGlyph, string PinTip, ClaudeRunning? Running);
 
+internal sealed record UsageSliceVm(string Name, long Tokens, Brush Brush, string Share, string Detail);
+
 internal sealed record ProjectVm(string Cwd, string Name, string Detail);
 
 internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip);
@@ -69,6 +71,7 @@ public partial class LauncherPanel : Window
         AppsRow.MouseEnter += (_, _) => ShowCategory(AppsRow);
         SpotifyRow.MouseEnter += (_, _) => ShowCategory(SpotifyRow);
         ProjectsRow.MouseEnter += (_, _) => ShowCategory(ProjectsRow);
+        UsageRow.MouseEnter += (_, _) => ShowCategory(UsageRow);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
         {
@@ -135,29 +138,38 @@ public partial class LauncherPanel : Window
         RefreshUsage();
     }
 
-    // ---- Claude Code usage footer ----
+    // ---- Claude Code usage: footer under the categories, details in the second card ----
 
     private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly Brush[] SliceBrushes =
+    {
+        Frozen(Color.FromRgb(0xD9, 0x77, 0x57)), Frozen(Color.FromRgb(0x4F, 0xC3, 0xF7)),
+        Frozen(Color.FromRgb(0xB3, 0x9D, 0xDB)), Frozen(Color.FromRgb(0x81, 0xC7, 0x84)),
+        Frozen(Color.FromRgb(0xFF, 0xD5, 0x4F)), Frozen(Color.FromRgb(0x90, 0x90, 0x90)),
+    };
+    private const int MaxSlices = 5;
+
     private bool _usageLoading;
-    private UsageSummary? _usage;
+    private UsageReport? _usage;
+    private ClaudeLimits? _limits;
+    private Button? _usageTab;
 
     private async void RefreshUsage()
     {
-        var limits = ClaudeUsageReader.ReadLimits();
+        _limits = ClaudeUsageReader.ReadLimits();
         var now = DateTimeOffset.Now;
-        ShowLeft(FiveHourBar, FiveHourLeft, limits?.FiveHour, now);
-        ShowLeft(WeekBar, WeekLeft, limits?.Week, now);
+        ShowLeft(FiveHourBar, FiveHourLeft, _limits?.FiveHour, now);
+        ShowLeft(WeekBar, WeekLeft, _limits?.Week, now);
         UsageFooter.Visibility = Visibility.Visible;
-        UsageFooter.ToolTip = UsageTip(limits, now);
+        if (_category == UsageRow) RenderUsage();
         if (_usageLoading) return;
         _usageLoading = true;
         try
         {
             _usage = await Task.Run(ClaudeUsageReader.Shared.Refresh);
-            var today = _usage.Today;
-            UsageToday.Text = $"Hoy {ClaudeUsage.FormatTokens(today.Tokens, Es)} tokens · "
-                              + (today.Sessions == 1 ? "1 sesión" : $"{today.Sessions} sesiones");
-            UsageFooter.ToolTip = UsageTip(limits, DateTimeOffset.Now);
+            var today = _usage.Summary.Today;
+            UsageToday.Text = $"Hoy {ClaudeUsage.FormatTokens(today.Tokens, Es)} tokens · {Sessions(today.Sessions)}";
+            if (_category == UsageRow) RenderUsage();
         }
         catch (Exception ex)
         {
@@ -168,6 +180,8 @@ public partial class LauncherPanel : Window
             _usageLoading = false;
         }
     }
+
+    private static string Sessions(int n) => n == 1 ? "1 sesión" : $"{n} sesiones";
 
     private static void ShowLeft(ProgressBar bar, TextBlock text, LimitWindow? window, DateTimeOffset now)
     {
@@ -183,34 +197,123 @@ public partial class LauncherPanel : Window
         text.Text = string.Format(Es, "{0:0}%", left);
     }
 
-    private string UsageTip(ClaudeLimits? limits, DateTimeOffset now)
+    private void OnUsageTabClick(object sender, RoutedEventArgs e)
     {
-        var lines = new List<string> { "Lo que queda de tus límites de Claude" };
-        AddReset(lines, "5 horas", limits?.FiveHour, now);
-        AddReset(lines, "Semana", limits?.Week, now);
-        if (limits is null) lines.Add("Aparecen cuando Claude Code responda.");
-        if (_usage is { } u)
-        {
-            lines.Add("");
-            lines.Add($"Semana: {ClaudeUsage.FormatTokens(u.Week.Tokens, Es)} tokens · {u.Week.Sessions} sesiones");
-            lines.Add($"Total: {ClaudeUsage.FormatTokens(u.Total.Tokens, Es)} tokens · {u.Total.Sessions} sesiones");
-            if (u.TopProjectToday is { } top) lines.Add($"Más usado hoy: {top}");
-        }
-        return string.Join("\n", lines);
+        _usageTab = (Button)sender;
+        RenderUsage();
     }
 
-    private static void AddReset(List<string> lines, string name, LimitWindow? window, DateTimeOffset now)
+    private void RenderUsage()
     {
-        if (window is null) return;
+        var tab = _usageTab ?? UsageWeekTab;
+        foreach (var t in new[] { UsageTodayTab, UsageWeekTab, UsageTotalTab })
+        {
+            t.Background = t == tab ? SelectedFill : Brushes.Transparent;
+            t.Foreground = t == tab ? (Brush)FindResource("TextPrimary") : (Brush)FindResource("TextSubtle");
+        }
+
+        var now = DateTimeOffset.Now;
+        FiveHourDetail.Text = LimitLine("5 horas", _limits?.FiveHour, now);
+        WeekDetail.Text = LimitLine("Semana", _limits?.Week, now);
+
+        if (_usage is not { } usage)
+        {
+            DrawDonut(Array.Empty<(long, Brush)>());
+            DonutTotal.Text = "…";
+            DonutCaption.Text = "leyendo";
+            UsageLegend.ItemsSource = null;
+            UsageEmpty.Visibility = Visibility.Collapsed;
+            UsageSessions.Text = "";
+            return;
+        }
+
+        var (projects, period, label) = tab == UsageTodayTab ? (usage.Breakdown.Today, usage.Summary.Today, "hoy")
+            : tab == UsageTotalTab ? (usage.Breakdown.Total, usage.Summary.Total, "en total")
+            : (usage.Breakdown.Week, usage.Summary.Week, "esta semana");
+        var slices = Slices(projects);
+        DrawDonut(slices.Select(s => (s.Tokens, s.Brush)).ToList());
+        DonutTotal.Text = ClaudeUsage.FormatTokens(period.Tokens, Es);
+        DonutCaption.Text = "tokens";
+        UsageLegend.ItemsSource = slices;
+        UsageEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UsageSessions.Text = $"{Sessions(period.Sessions)} {label}"
+                             + (tab == UsageTodayTab || usage.Summary.TopProjectToday is null
+                                 ? ""
+                                 : $" · hoy, sobre todo en {usage.Summary.TopProjectToday}");
+    }
+
+    // The largest projects get their own slice; the rest share one.
+    private static List<UsageSliceVm> Slices(IReadOnlyList<ProjectTokens> projects)
+    {
+        var total = projects.Sum(p => p.Tokens);
+        if (total == 0) return new List<UsageSliceVm>();
+        var shown = projects.Count > MaxSlices + 1 ? projects.Take(MaxSlices).ToList() : projects.ToList();
+        var rest = projects.Skip(shown.Count).Sum(p => p.Tokens);
+        var slices = shown.Select((p, i) => (p.Project, p.Tokens, SliceBrushes[i % (SliceBrushes.Length - 1)])).ToList();
+        if (rest > 0) slices.Add(("Otros", rest, SliceBrushes[^1]));
+        return slices.Select(s => new UsageSliceVm(s.Item1, s.Item2, s.Item3,
+            string.Format(Es, "{0:0} %", 100.0 * s.Item2 / total),
+            $"{ClaudeUsage.FormatTokens(s.Item2, Es)} tokens")).ToList();
+    }
+
+    private void DrawDonut(IReadOnlyList<(long Tokens, Brush Brush)> slices)
+    {
+        Donut.Children.Clear();
+        const double size = 112, thickness = 14, gap = 0.035;
+        var radius = (size - thickness) / 2;
+        var center = new Point(size / 2, size / 2);
+        Donut.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = size - thickness, Height = size - thickness, StrokeThickness = thickness,
+            Stroke = (Brush)FindResource("Divider"),
+            Margin = new Thickness(thickness / 2),
+        });
+        var total = slices.Sum(s => (double)s.Tokens);
+        if (total <= 0) return;
+        var angle = -Math.PI / 2;
+        foreach (var (tokens, brush) in slices)
+        {
+            var sweep = 2 * Math.PI * tokens / total;
+            if (slices.Count == 1)
+            {
+                Donut.Children.Add(new System.Windows.Shapes.Ellipse
+                {
+                    Width = size - thickness, Height = size - thickness, StrokeThickness = thickness,
+                    Stroke = brush, Margin = new Thickness(thickness / 2),
+                });
+                break;
+            }
+            // A thin gap between slices, unless the slice is too small to keep one.
+            var trim = Math.Min(gap, sweep / 4);
+            var from = angle + trim / 2;
+            var to = angle + sweep - trim / 2;
+            var figure = new PathFigure { StartPoint = PointAt(center, radius, from) };
+            figure.Segments.Add(new ArcSegment(PointAt(center, radius, to), new Size(radius, radius), 0,
+                to - from > Math.PI, SweepDirection.Clockwise, true));
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = new PathGeometry(new[] { figure }), Stroke = brush, StrokeThickness = thickness,
+            };
+            Donut.Children.Add(path);
+            angle += sweep;
+        }
+    }
+
+    private static Point PointAt(Point center, double radius, double angle) =>
+        new(center.X + radius * Math.Cos(angle), center.Y + radius * Math.Sin(angle));
+
+    private static string LimitLine(string name, LimitWindow? window, DateTimeOffset now)
+    {
+        if (window is null) return $"{name}: sin datos todavía";
         var text = string.Format(Es, "{0}: queda {1:0} %", name, window.LeftPercent(now));
         if (window.ResetsAt is { } at && at > now)
         {
             var local = at.ToLocalTime();
             text += local.Date == now.ToLocalTime().Date
-                ? $", se renueva a las {local:HH:mm}"
-                : $", se renueva el {local.ToString("dddd", Es)} a las {local:HH:mm}";
+                ? $" · se renueva a las {local:HH:mm}"
+                : $" · se renueva el {local.ToString("dddd", Es)} a las {local:HH:mm}";
         }
-        lines.Add(text);
+        return text;
     }
 
     public void HideMenu()
@@ -299,7 +402,10 @@ public partial class LauncherPanel : Window
         var spotify = row == SpotifyRow;
         var projects = row == ProjectsRow;
         var apps = row == AppsRow;
-        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos" : "Apps recientes";
+        var usage = row == UsageRow;
+        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
+            : usage ? "Uso de Claude Code" : "Apps recientes";
+        UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -308,6 +414,7 @@ public partial class LauncherPanel : Window
         if (claude) LoadSessions();
         else if (spotify) RenderSpotify();
         else if (projects) LoadProjects();
+        else if (usage) RenderUsage();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -324,6 +431,7 @@ public partial class LauncherPanel : Window
         AppsRow.Background = row == AppsRow ? SelectedFill : Brushes.Transparent;
         SpotifyRow.Background = row == SpotifyRow ? SelectedFill : Brushes.Transparent;
         ProjectsRow.Background = row == ProjectsRow ? SelectedFill : Brushes.Transparent;
+        UsageRow.Background = row == UsageRow ? SelectedFill : Brushes.Transparent;
     }
 
     // ---- Projects: the folders Claude Code has worked in ----
