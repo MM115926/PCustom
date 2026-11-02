@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -212,16 +211,13 @@ public partial class EdgeWindow : Window
     private void UpdateFullscreen()
     {
         Native.SHQueryUserNotificationState(out var state);
-        var foreground = ReadForeground();
+        var foreground = ForegroundReader.Read();
         var monitor = MonitorBounds();
         var fullscreen = FullscreenPolicy.ShouldHide(foreground, monitor, state);
         if (fullscreen == _fullscreenHidden) return;
         _fullscreenHidden = fullscreen;
-        // Class names only, never titles: titles can carry message or document contents.
         Log.Info($"fullscreen {(fullscreen ? "hide" : "show")}: shellState={state} monitor={Fmt(monitor)} " +
-            (foreground is { } f
-                ? $"fg class={f.ClassName} own={f.IsOwnWindow} visible={f.IsVisible} minimized={f.IsMinimized} bounds={Fmt(f.Bounds)}"
-                : "fg none"));
+            ForegroundReader.Describe(foreground));
         if (fullscreen)
         {
             _hover.ForceCollapse();
@@ -234,23 +230,6 @@ public partial class EdgeWindow : Window
             _timer.Interval = TimeSpan.FromMilliseconds(ActiveIntervalMs);
             Show();
         }
-    }
-
-    private static ForegroundInfo? ReadForeground()
-    {
-        var fg = Native.GetForegroundWindow();
-        if (fg == IntPtr.Zero) return null;
-        var cls = new StringBuilder(256);
-        Native.GetClassName(fg, cls, cls.Capacity);
-        Native.GetWindowThreadProcessId(fg, out var pid);
-        // Extended frame bounds exclude the invisible resize borders that GetWindowRect includes.
-        if (Native.DwmGetWindowAttribute(fg, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out var r,
-                Marshal.SizeOf<Native.RECT>()) != 0)
-        {
-            Native.GetWindowRect(fg, out r);
-        }
-        return new ForegroundInfo(cls.ToString(), pid == Environment.ProcessId, Native.IsWindowVisible(fg),
-            Native.IsIconic(fg), new PixelRect(r.Left, r.Top, r.Right, r.Bottom));
     }
 
     private PixelRect MonitorBounds()
