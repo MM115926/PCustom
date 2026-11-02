@@ -27,6 +27,8 @@ public partial class EdgeWindow : Window
     private const double StripThickness = 6;
     private const double StripNearThickness = 10;
     private const double StripLength = 70;
+    private const double SegmentThickness = 3;
+    private const double SegmentNearThickness = 4;
     // Move mode: a bigger handle, easier to grab than the strip.
     private const double HandleThickness = 12;
     private const double HandleLength = 90;
@@ -590,10 +592,11 @@ public partial class EdgeWindow : Window
         Strip.Background = _moveMode ? _handleBrush : SurfaceBrush;
         PendingFill.Visibility = _moveMode ? Visibility.Collapsed : Visibility.Visible;
         PendingFill.Background = _host.Signals.HasPending ? PendingBrush : _near ? NearBrush : IdleBrush;
-        PendingFill.Width = AlongVertical ? double.NaN : StripLength / 2;
-        PendingFill.Height = AlongVertical ? StripLength / 2 : double.NaN;
-        PendingFill.HorizontalAlignment = AlongVertical ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
-        PendingFill.VerticalAlignment = AlongVertical ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        // A pill narrower than the strip, fully rounded, centered both ways.
+        var cross = _near ? SegmentNearThickness : SegmentThickness;
+        PendingFill.Width = AlongVertical ? cross : StripLength / 2;
+        PendingFill.Height = AlongVertical ? StripLength / 2 : cross;
+        PendingFill.CornerRadius = new CornerRadius(cross / 2);
         Grip.Visibility = _moveMode ? Visibility.Visible : Visibility.Collapsed;
         Strip.ToolTip = _moveMode ? HandleTip : null;
         Strip.Cursor = _moveMode ? Cursors.SizeAll : null;
