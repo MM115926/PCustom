@@ -36,9 +36,10 @@ public partial class DockWindow : Window
     private const int DebugCheckEveryTicks = 30;
     private const int ShellFlyoutCheckEveryTicks = 1; // Start is lifted on the first frame it is seen
     // Start's menu edge sits StartGapDip above the dock (Windows' own gap above its taskbar); the
-    // menu is drawn StartInsetDip above its host window's bottom (measured on a screenshot).
+    // menu is drawn StartInsetDip above its host window's bottom (measured pixel-exact on a screenshot:
+    // window bottom 1026, menu border at 1013).
     private const double StartGapDip = 12;
-    private const double StartInsetDip = 6;
+    private const double StartInsetDip = 12;
     private enum ShellHost { None, Start, Flyout }
     private static readonly Dictionary<string, ShellHost> ShellHosts = new(StringComparer.OrdinalIgnoreCase)
     {
