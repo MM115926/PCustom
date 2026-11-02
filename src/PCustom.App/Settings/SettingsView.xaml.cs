@@ -32,12 +32,14 @@ public partial class SettingsView : UserControl
             ModuleToggles.Children.Add(box);
         }
         Startup.IsChecked = settings.LaunchAtStartup;
+        DockToggle.IsChecked = settings.Dock.Enabled;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
     {
         foreach (var (id, box) in _toggles) _settings.Modules[id] = box.IsChecked == true;
         _settings.LaunchAtStartup = Startup.IsChecked == true;
+        _settings.Dock.Enabled = DockToggle.IsChecked == true;
         _onChanged();
     }
 

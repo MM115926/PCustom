@@ -629,12 +629,16 @@ public partial class EdgeWindow : Window
         GearButton.Content = _settingsOpen ? "\uE711" : "\uE713";
     }
 
+    /// <summary>Raised after any settings change was saved (the dock toggle lives in this view).</summary>
+    public event Action? SettingsChanged;
+
     private void OnSettingsChanged()
     {
         RebuildModules();
         _ = StartupRegistration.ApplyAsync(_settings.LaunchAtStartup);
         Relayout();
         TrySave();
+        SettingsChanged?.Invoke();
     }
 
     // A failed write (e.g. an antivirus holding the temp file) must not leave the window half-updated.
