@@ -11,7 +11,7 @@ public sealed class RecentApp
 }
 
 /// <summary>The floating launcher square: placement, size, pins and the recent-apps history.</summary>
-public sealed class LauncherSettings
+public sealed class LauncherSettings : IFloatingSpot
 {
     public const double MinSize = 10;
     public const double MaxSize = 40;

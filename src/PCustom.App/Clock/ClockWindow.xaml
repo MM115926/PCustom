@@ -1,0 +1,14 @@
+<Window x:Class="PCustom.App.Clock.ClockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PCustom Clock"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" ShowActivated="False"
+        AllowsTransparency="True" Background="Transparent"
+        SizeToContent="WidthAndHeight">
+    <Border x:Name="Card" Cursor="SizeAll" BorderBrush="#26FFFFFF" BorderThickness="1"
+            ToolTipService.InitialShowDelay="1200" ToolTip="Arrastra para mover · rueda: tamaño">
+        <!-- One cell per character, digits at a fixed width, so the time does not jitter as it changes. -->
+        <StackPanel x:Name="Cells" Orientation="Horizontal"/>
+    </Border>
+</Window>
