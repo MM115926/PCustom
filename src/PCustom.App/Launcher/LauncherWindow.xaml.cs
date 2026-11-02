@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -14,8 +15,9 @@ using PCustom.Core.Shell;
 namespace PCustom.App.Launcher;
 
 /// <summary>
-/// The floating launcher square: a click opens <see cref="LauncherPanel"/>, a drag moves it
-/// anywhere on any monitor, the mouse wheel resizes it. Hover and press animate like the edge strip.
+/// The floating launcher square: resting the cursor on it (or a click) opens <see cref="LauncherPanel"/>,
+/// a drag moves it anywhere on any monitor, the mouse wheel resizes it. Opening and closing on hover
+/// follow the edge strip: a cursor passing quickly does not open it, leaving closes it after a grace.
 /// </summary>
 public partial class LauncherWindow : Window
 {
@@ -25,6 +27,10 @@ public partial class LauncherWindow : Window
     private const double SizeStep = 2;
     private const int DragThresholdPx = 4;
     private const uint SwpNoSize = 0x0001;
+    // Same rest threshold and close grace as the edge strip (EdgeWindow).
+    private const double RestSpeedDipPerMs = 0.75;
+    // The square is small: a little margin around it still counts as resting on it.
+    private const double HotPaddingDip = 4;
     private static readonly Duration HoverDuration = TimeSpan.FromMilliseconds(120);
 
     // Same tints as the edge strip's lit segment.
@@ -36,6 +42,13 @@ public partial class LauncherWindow : Window
     private readonly LauncherPanel _panel;
     private readonly DispatcherTimer _fullscreenTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly SolidColorBrush _fill = new(IdleColor);
+    private readonly HoverController _hover = new(TimeSpan.Zero, TimeSpan.FromMilliseconds(400));
+    private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private Native.POINT? _lastCursor;
+    private TimeSpan _lastTick;
+    // After a drag the cursor still rests on the square; it must leave once before hover opens the menu.
+    private bool _hoverSuppressed;
     private IntPtr _hwnd;
     private bool _fullscreenHidden;
     private bool _near;
@@ -50,6 +63,8 @@ public partial class LauncherWindow : Window
         _settings = settings;
         _save = save;
         _panel = new LauncherPanel(settings, history, save, IsOverSquare);
+        _panel.Dismissed += () => _hover.ForceCollapse();
+        _hoverTimer.Tick += (_, _) => OnHoverTick();
         Square.Background = _fill;
         ApplySize();
 
@@ -79,11 +94,13 @@ public partial class LauncherWindow : Window
         // Moving onto a monitor with another scale resizes the window; center it again afterwards.
         Dispatcher.InvokeAsync(Place, DispatcherPriority.Background);
         _fullscreenTimer.Start();
+        _hoverTimer.Start();
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _fullscreenTimer.Stop();
+        _hoverTimer.Stop();
         _panel.Close();
         base.OnClosed(e);
     }
@@ -162,12 +179,41 @@ public partial class LauncherWindow : Window
         return new PixelRect((int)tl.X, (int)tl.Y, (int)br.X, (int)br.Y);
     }
 
-    private bool IsOverSquare(Native.POINT p)
+    private bool IsOverSquare(Native.POINT p) => IsOverSquare(p, 0);
+
+    private bool IsOverSquare(Native.POINT p, int padding)
     {
         if (!IsVisible || _hwnd == IntPtr.Zero) return false;
         var r = SquareRect();
-        return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+        return p.X >= r.Left - padding && p.X < r.Right + padding && p.Y >= r.Top - padding && p.Y < r.Bottom + padding;
     }
+
+    // ---- Hover: open when the cursor rests on the square, close when it has left square and menu ----
+
+    private void OnHoverTick()
+    {
+        if (_fullscreenHidden || _hwnd == IntPtr.Zero) return;
+        Native.GetCursorPos(out var p);
+        var now = _clock.Elapsed;
+        var moved = _lastCursor is { } last ? Math.Sqrt(Sq(p.X - last.X) + Sq(p.Y - last.Y)) : 0;
+        var speed = PointerSpeed.PxPerMs(moved, now - _lastTick);
+        _lastCursor = p;
+        _lastTick = now;
+        if (_pressed) return;
+
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var inside = IsOverSquare(p, (int)Math.Round(HotPaddingDip * scale)) || _panel.IsOverCards(p);
+        if (_hoverSuppressed)
+        {
+            if (inside) inside = false;
+            else _hoverSuppressed = false;
+        }
+        if (!_hover.Update(inside, speed, RestSpeedDipPerMs * scale, now)) return;
+        if (_hover.State == HoverState.Expanded) _panel.Open(SquareRect());
+        else _panel.HideMenu();
+    }
+
+    private static double Sq(double v) => v * v;
 
     // ---- Mouse: click opens the menu, drag moves, wheel resizes ----
 
@@ -221,8 +267,13 @@ public partial class LauncherWindow : Window
         _dragging = false;
         Square.ReleaseMouseCapture();
         SetNear(Square.IsMouseOver, force: true);
-        if (dragged) SaveCenter();
-        else if (click) _panel.Toggle(SquareRect());
+        if (dragged)
+        {
+            _hover.ForceCollapse();
+            _hoverSuppressed = true;
+            SaveCenter();
+        }
+        else if (click) _panel.Open(SquareRect());
     }
 
     private void OnWheel(object sender, MouseWheelEventArgs e)
@@ -273,6 +324,7 @@ public partial class LauncherWindow : Window
         _fullscreenHidden = hide;
         if (hide)
         {
+            _hover.ForceCollapse();
             _panel.HideMenu();
             Hide();
         }
