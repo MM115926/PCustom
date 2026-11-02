@@ -1,3 +1,4 @@
+using System.Text;
 using PCustom.Core.Dock;
 using PCustom.Core.Settings;
 
@@ -40,6 +41,35 @@ public class PinSeedTests
         Assert.Single(PinSeed.Order(null, new[] { $@"{Folder}\A.lnk" }));
         var twice = "Microsoft.WindowsStore_8wekyb3d8bbwe!App..Microsoft.WindowsStore_8wekyb3d8bbwe!App";
         Assert.Single(PinSeed.Order(twice, Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Favorites_bytes_are_searched_at_odd_and_even_offsets_in_byte_order()
+    {
+        // Entries in the real blob are not 2-byte aligned: names and ids start at odd offsets too.
+        var bytes = new List<byte> { 0x01 };
+        bytes.AddRange(Encoding.Unicode.GetBytes("Brave.lnk"));
+        bytes.Add(0x00);
+        bytes.AddRange(Encoding.Unicode.GetBytes("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App\0"));
+        bytes.Add(0x02);
+        bytes.AddRange(Encoding.Unicode.GetBytes("OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT\0"));
+
+        var pins = PinSeed.FromFavorites(bytes.ToArray(), new[] { $@"{Folder}\Zed.lnk", $@"{Folder}\Brave.lnk" });
+
+        Assert.Equal(new[]
+        {
+            new PinnedApp(PinKind.Shortcut, $@"{Folder}\Brave.lnk"),
+            new PinnedApp(PinKind.AppId, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+            new PinnedApp(PinKind.AppId, "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT"),
+            new PinnedApp(PinKind.Shortcut, $@"{Folder}\Zed.lnk"),
+        }, pins);
+    }
+
+    [Fact]
+    public void Missing_or_empty_favorites_still_give_the_shortcuts()
+    {
+        Assert.Single(PinSeed.FromFavorites(null, new[] { $@"{Folder}\A.lnk" }));
+        Assert.Single(PinSeed.FromFavorites(new byte[] { 0x41 }, new[] { $@"{Folder}\A.lnk" }));
     }
 
     [Fact]

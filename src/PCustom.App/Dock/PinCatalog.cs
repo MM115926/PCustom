@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Windows.Media;
 using ManagedShell.Common.Helpers;
 using ManagedShell.ShellFolders;
@@ -23,18 +22,18 @@ internal sealed class PinCatalog : IDisposable
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
         var shortcuts = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.lnk") : Array.Empty<string>();
-        string? text = null;
+        byte[]? favorites = null;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband");
-            if (key?.GetValue("Favorites") is byte[] blob) text = Encoding.Unicode.GetString(blob);
+            favorites = key?.GetValue("Favorites") as byte[];
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
             Log.Error("dock: taskband read", ex);
         }
-        var pins = PinSeed.Order(text, shortcuts).ToList();
-        Log.Info($"dock: seeded {pins.Count} pins ({shortcuts.Length} shortcuts, taskband={(text is null ? "none" : "read")})");
+        var pins = PinSeed.FromFavorites(favorites, shortcuts).ToList();
+        Log.Info($"dock: seeded {pins.Count} pins ({shortcuts.Length} shortcuts, taskband={(favorites is null ? "none" : "read")})");
         return pins;
     }
 
