@@ -40,6 +40,8 @@ public sealed class SettingsStore
             if (s?.Modules is not null && Enum.IsDefined(s.Edge))
             {
                 s.Offset = double.IsFinite(s.Offset) ? Math.Clamp(s.Offset, 0, 1) : AppSettings.DefaultOffset;
+                // An explicit null (hand-edited file) means "no dock settings": defaults, dock off.
+                s.Dock ??= new DockSettings();
                 return s;
             }
         }

@@ -16,6 +16,8 @@ public sealed class AppSettings
 
     public bool LaunchAtStartup { get; set; } = true;
 
+    public DockSettings Dock { get; set; } = new();
+
     public Dictionary<string, bool> Modules { get; set; } = new()
     {
         ["whatsapp"] = true,
