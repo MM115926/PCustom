@@ -21,7 +21,8 @@ internal sealed class DockHost : IDisposable
     private TaskbarHider? _hider;
     private ShellServices? _services;
     private PinCatalog? _catalog;
-    private DockWindow? _window;
+    private readonly List<DockWindow> _windows = new();
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private IntPtr _explorerTray;
     private IntPtr _ownTray;
     private TrayWindowWatch _trayWatch = new();
@@ -36,7 +37,7 @@ internal sealed class DockHost : IDisposable
         _trayTimer.Tick += (_, _) => CheckOwnTray();
     }
 
-    public bool IsRunning => _window is not null;
+    public bool IsRunning => _windows.Count > 0;
 
     /// <summary>
     /// Raised after the dock stopped (native taskbar already restored) because one of its windows
@@ -52,7 +53,7 @@ internal sealed class DockHost : IDisposable
 
     private void Start()
     {
-        if (_window is not null) return;
+        if (_windows.Count > 0) return;
         try
         {
             var dryRun = DebugFlags.IsSet("dock-dryrun");
@@ -75,15 +76,8 @@ internal sealed class DockHost : IDisposable
             _hider.Hide();
             _services = new ShellServices();
             _catalog = new PinCatalog();
-            _window = new DockWindow(_services, _catalog, _settings, _store);
-            _window.TaskbarCreated += OnTaskbarCreated;
-            _window.Closed += OnWindowClosed;
-            _window.RestartRequested += () => Dispatcher.CurrentDispatcher.BeginInvoke(() =>
-            {
-                Stop();
-                Apply();
-            });
-            _window.Initialize();
+            CreateWindows();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             _explorerTray = TaskbarRecovery.FindExplorerTray();
             WatchOwnTray();
             Log.Info($"dock: started dryRun={dryRun} pins={_settings.Dock.Pins.Count}");
@@ -97,21 +91,14 @@ internal sealed class DockHost : IDisposable
 
     public void Stop()
     {
-        if (_stopping || (_window is null && _services is null && _hider is null)) return;
+        if (_stopping || (_windows.Count == 0 && _services is null && _hider is null)) return;
         _stopping = true;
         try
         {
             _trayTimer.Stop();
             _ownTray = IntPtr.Zero;
-            try
-            {
-                _window?.Close();
-            }
-            catch (Exception ex)
-            {
-                Log.Error("dock: close window", ex);
-            }
-            _window = null;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            CloseWindows();
             try
             {
                 _services?.Dispose();
@@ -132,6 +119,58 @@ internal sealed class DockHost : IDisposable
             _stopping = false;
         }
     }
+
+    // One dock per monitor, like Windows' primary and secondary taskbars.
+    private void CreateWindows()
+    {
+        var mode = TaskbarApps.FromRegistry(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "MMTaskbarMode", null));
+        foreach (var (monitor, isPrimary) in Monitors.Handles())
+        {
+            var window = new DockWindow(_services!, _catalog!, _settings, _store, monitor, isPrimary, mode);
+            window.TaskbarCreated += OnTaskbarCreated;
+            window.Closed += OnWindowClosed;
+            if (isPrimary)
+            {
+                window.RestartRequested += () => _dispatcher.BeginInvoke(() =>
+                {
+                    Stop();
+                    Apply();
+                });
+            }
+            window.Initialize();
+            _windows.Add(window);
+        }
+        Log.Info($"dock: {_windows.Count} window(s), apps mode {mode}");
+    }
+
+    private void CloseWindows()
+    {
+        foreach (var window in _windows)
+        {
+            window.Closed -= OnWindowClosed;
+            try
+            {
+                window.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("dock: close window", ex);
+            }
+        }
+        _windows.Clear();
+    }
+
+    // Monitors plugged in, unplugged or rearranged: monitor handles change, so rebuild the docks.
+    // SystemEvents raises this on its own thread: marshal to the UI thread that owns the windows.
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_stopping || _windows.Count == 0 || _services is null) return;
+            Log.Info("dock: display settings changed, rebuilding windows");
+            CloseWindows();
+            CreateWindows();
+        });
 
     // A WM_CLOSE from outside (taskkill without /F) can destroy ManagedShell's tray window alone; the
     // dock would keep running without a tray while the native taskbar stays hidden. Polled, because

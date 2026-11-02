@@ -9,7 +9,7 @@ namespace PCustom.App.Dock;
 /// <summary>
 /// Hides explorer's primary taskbar and keeps it hidden: sets the shell-wide auto-hide state (so the
 /// work area spans the whole monitor and maximized windows use the full height) and hides the
-/// primary Shell_TrayWnd. Secondary taskbars are left alone; they follow the shared auto-hide state.
+/// primary Shell_TrayWnd and every secondary Shell_SecondaryTrayWnd (each monitor has its own dock).
 /// Invariant: the taskbar is never hidden unless a guard file is on disk first.
 /// </summary>
 internal sealed class TaskbarHider
@@ -68,6 +68,11 @@ internal sealed class TaskbarHider
 
         if (_dryRun) return;
         if (Native.IsWindowVisible(tray)) TaskbarNative.ShowWindowAsync(tray, TaskbarNative.SW_HIDE);
+        // The other monitors have their own docks. Restored with the primary (RestoreFromGuards).
+        foreach (var secondary in TaskbarRecovery.FindExplorerSecondaryTrays())
+        {
+            if (Native.IsWindowVisible(secondary)) TaskbarNative.ShowWindowAsync(secondary, TaskbarNative.SW_HIDE);
+        }
     }
 
     private bool TryWriteGuard(int state)
