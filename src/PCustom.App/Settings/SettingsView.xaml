@@ -6,8 +6,8 @@
         <StackPanel x:Name="ModuleToggles"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <TextBlock Text="Posición" Style="{StaticResource ModuleHeader}" Margin="0,0,0,4"/>
-        <CheckBox x:Name="LeftEdge" Style="{StaticResource Switch}" Content="Borde izquierdo"
-                  Click="OnChanged"/>
+        <CheckBox x:Name="MoveSwitch" Style="{StaticResource Switch}" Content="Mover"
+                  Click="OnMoveClick"/>
         <CheckBox x:Name="Startup" Style="{StaticResource Switch}" Content="Iniciar con Windows"
                   Click="OnChanged"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>

@@ -9,13 +9,16 @@ public partial class SettingsView : UserControl
 {
     private readonly AppSettings _settings;
     private readonly Action _onChanged;
+    private readonly Action _onMove;
     private readonly Dictionary<string, CheckBox> _toggles = new();
 
-    public SettingsView(AppSettings settings, IReadOnlyList<IWidgetModule> modules, Action onChanged)
+    public SettingsView(AppSettings settings, IReadOnlyList<IWidgetModule> modules, Action onChanged,
+        Action onMove)
     {
         InitializeComponent();
         _settings = settings;
         _onChanged = onChanged;
+        _onMove = onMove;
         foreach (var m in modules)
         {
             var box = new CheckBox
@@ -28,16 +31,21 @@ public partial class SettingsView : UserControl
             _toggles[m.Id] = box;
             ModuleToggles.Children.Add(box);
         }
-        LeftEdge.IsChecked = settings.Edge == EdgeSide.Left;
         Startup.IsChecked = settings.LaunchAtStartup;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
     {
         foreach (var (id, box) in _toggles) _settings.Modules[id] = box.IsChecked == true;
-        _settings.Edge = LeftEdge.IsChecked == true ? EdgeSide.Left : EdgeSide.Right;
         _settings.LaunchAtStartup = Startup.IsChecked == true;
         _onChanged();
+    }
+
+    // Move mode closes the panel (and this view with it), so the switch only ever turns it on; a
+    // click on the handle turns it off.
+    private void OnMoveClick(object sender, RoutedEventArgs e)
+    {
+        if (MoveSwitch.IsChecked == true) _onMove();
     }
 
     private void OnExit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
