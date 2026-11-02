@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using PCustom.App.Launcher;
 using PCustom.App.Shell;
 using PCustom.Core.Launcher;
 
@@ -73,7 +74,8 @@ public partial class ClaudeView : UserControl
             return;
         }
         var left = window.LeftPercent(now);
-        bar.Value = 100 - left;
+        bar.Value = left;
+        bar.Foreground = ClaudeUsageReader.LeftBrush(left);
         text.Text = string.Format(Es, "queda {0:0} %", left);
         reset.Visibility = window.ResetsAt is { } r && r > now ? Visibility.Visible : Visibility.Collapsed;
         if (window.ResetsAt is { } at && at > now)

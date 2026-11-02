@@ -123,12 +123,13 @@
             <Setter Property="Height" Value="4"/>
             <Setter Property="Minimum" Value="0"/>
             <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Foreground" Value="{StaticResource Accent}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
                         <Grid>
                             <Border x:Name="PART_Track" CornerRadius="2" Background="#22FFFFFF"/>
-                            <Border x:Name="PART_Indicator" CornerRadius="2" Background="{StaticResource Accent}"
+                            <Border x:Name="PART_Indicator" CornerRadius="2" Background="{TemplateBinding Foreground}"
                                     HorizontalAlignment="Left"/>
                         </Grid>
                     </ControlTemplate>
