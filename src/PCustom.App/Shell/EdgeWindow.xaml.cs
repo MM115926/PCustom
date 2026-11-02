@@ -52,6 +52,8 @@ public partial class EdgeWindow : Window
 
     private static readonly Brush IdleBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
     private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
+    // Same tint as PanelRoot's background in EdgeWindow.xaml.
+    private static readonly Brush SurfaceBrush = Frozen(Color.FromArgb(0x66, 0x20, 0x20, 0x24));
     private static readonly Brush PendingBrush = Frozen(Color.FromRgb(0x25, 0xD3, 0x66));
     private readonly Brush _handleBrush = SystemAccentBrush();
 
@@ -584,10 +586,10 @@ public partial class EdgeWindow : Window
 
     private void UpdateStrip()
     {
-        Strip.Background = _moveMode ? _handleBrush : _near ? NearBrush : IdleBrush;
-        var pending = !_moveMode && _host.Signals.HasPending;
-        PendingFill.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
-        PendingFill.Background = PendingBrush;
+        // The strip itself shows the same acrylic as the open panel; only the centered segment is lit.
+        Strip.Background = _moveMode ? _handleBrush : SurfaceBrush;
+        PendingFill.Visibility = _moveMode ? Visibility.Collapsed : Visibility.Visible;
+        PendingFill.Background = _host.Signals.HasPending ? PendingBrush : _near ? NearBrush : IdleBrush;
         PendingFill.Width = AlongVertical ? double.NaN : StripLength / 2;
         PendingFill.Height = AlongVertical ? StripLength / 2 : double.NaN;
         PendingFill.HorizontalAlignment = AlongVertical ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
