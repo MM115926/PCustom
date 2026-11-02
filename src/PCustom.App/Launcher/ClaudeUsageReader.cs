@@ -30,8 +30,8 @@ internal sealed class ClaudeUsageReader
     private static readonly Brush Plenty = Frozen(0xD9, 0x77, 0x57);
     private static readonly Brush Low = Frozen(0xE5, 0x53, 0x4B);
 
-    /// <summary>Bar colour for the share of a limit left: Claude's orange, red when little is left.</summary>
-    public static Brush LeftBrush(double leftPercent) => leftPercent < 25 ? Low : Plenty;
+    /// <summary>Bar colour for the share of a limit used: Claude's orange, red past three quarters.</summary>
+    public static Brush UsedBrush(double usedPercent) => usedPercent > 75 ? Low : Plenty;
 
     private static Brush Frozen(byte r, byte g, byte b)
     {
