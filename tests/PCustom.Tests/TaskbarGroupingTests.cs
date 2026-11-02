@@ -75,4 +75,39 @@ public class TaskbarGroupingTests
         Assert.Empty(items[1].Windows);
         Assert.Equal(2, items.Count);
     }
+    [Fact]
+    public void When_both_sides_have_an_app_id_only_the_app_id_decides()
+    {
+        // Chrome profiles share chrome.exe but each carries its own AppUserModelID, as the native taskbar groups them.
+        var pin = new PinKey(Chrome, "Chrome", ChromeExe);
+        Assert.True(TaskbarGrouping.Matches(pin, W(1, "chrome", ChromeExe)));
+        Assert.False(TaskbarGrouping.Matches(pin, W(2, "Chrome.UserData.Profile7", ChromeExe)));
+        Assert.True(TaskbarGrouping.Matches(pin, W(3, null, ChromeExe)));
+        Assert.True(TaskbarGrouping.Matches(new PinKey(Chrome, null, ChromeExe), W(4, "Chrome.UserData.Profile7", ChromeExe)));
+    }
+
+    [Fact]
+    public void Chrome_profile_windows_leave_the_default_profile_pin()
+    {
+        var pin = new PinKey(Chrome, "Chrome", ChromeExe);
+        var items = TaskbarGrouping.Build(new[] { pin },
+            new[] { W(1, "Chrome", ChromeExe), W(2, "Chrome.UserData.Profile7", ChromeExe), W(3, "Chrome", ChromeExe) });
+        Assert.Equal(2, items.Count);
+        Assert.Equal(new nint[] { 1, 3 }, items[0].Windows.Select(w => w.Handle));
+        Assert.Equal("aumid:chrome.userdata.profile7", items[1].Key);
+    }
+
+    [Fact]
+    public void File_Explorer_windows_take_the_shell_app_id()
+    {
+        Assert.Equal(TaskbarGrouping.ExplorerAppId, TaskbarGrouping.EffectiveAppId(null, @"C:\WINDOWS\explorer.exe"));
+        Assert.Equal(TaskbarGrouping.ExplorerAppId, TaskbarGrouping.EffectiveAppId(" ", @"C:\Windows\Explorer.EXE"));
+        Assert.Equal("Other.App", TaskbarGrouping.EffectiveAppId("Other.App", @"C:\Windows\explorer.exe"));
+        Assert.Null(TaskbarGrouping.EffectiveAppId(null, NotepadExe));
+        Assert.Null(TaskbarGrouping.EffectiveAppId("", null));
+
+        var explorerPin = new PinKey(new PinnedApp(PinKind.Shortcut, @"C:\pins\File Explorer.lnk"), "Microsoft.Windows.Explorer", null);
+        var window = W(5, TaskbarGrouping.EffectiveAppId(null, @"C:\Windows\explorer.exe"), @"C:\Windows\explorer.exe");
+        Assert.True(TaskbarGrouping.Matches(explorerPin, window));
+    }
 }

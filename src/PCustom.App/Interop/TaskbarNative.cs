@@ -80,4 +80,10 @@ internal static class TaskbarNative
 
     [DllImport("user32.dll")]
     public static extern uint GetDoubleClickTime();
+
+    public const int GPS_DEFAULT = 0;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bindContext, int flags,
+        ref Guid riid, out ManagedShell.Interop.NativeMethods.IPropertyStore store);
 }
