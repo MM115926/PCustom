@@ -16,7 +16,9 @@ using PCustom.Core.Shell;
 namespace PCustom.App.Launcher;
 
 internal sealed record SessionVm(ClaudeSession Session, string Title, string Detail, Visibility OpenDot, string Tip,
-    double RowOpacity, string PinGlyph, string PinTip, bool IsOpen);
+    double RowOpacity, string PinGlyph, string PinTip, ClaudeRunning? Running);
+
+internal sealed record ProjectVm(string Cwd, string Name, string Detail);
 
 internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip);
 
@@ -31,6 +33,7 @@ public partial class LauncherPanel : Window
     private const string PlayGlyph = "\uE768";
     private const string PauseGlyph = "\uE769";
     private const int AppCount = 8;
+    private const int ProjectCount = 8;
     private const double GapDip = 6;
     private const double SlideDip = 10;
     private static readonly Duration InDuration = TimeSpan.FromMilliseconds(140);
@@ -64,6 +67,7 @@ public partial class LauncherPanel : Window
         ClaudeRow.MouseEnter += (_, _) => ShowCategory(ClaudeRow);
         AppsRow.MouseEnter += (_, _) => ShowCategory(AppsRow);
         SpotifyRow.MouseEnter += (_, _) => ShowCategory(SpotifyRow);
+        ProjectsRow.MouseEnter += (_, _) => ShowCategory(ProjectsRow);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
         {
@@ -213,13 +217,17 @@ public partial class LauncherPanel : Window
         SetCategory(row);
         var claude = row == ClaudeRow;
         var spotify = row == SpotifyRow;
-        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : "Apps recientes";
+        var projects = row == ProjectsRow;
+        var apps = row == AppsRow;
+        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos" : "Apps recientes";
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
-        AppsPanel.Visibility = !claude && !spotify ? Visibility.Visible : Visibility.Collapsed;
+        ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
+        AppsPanel.Visibility = apps ? Visibility.Visible : Visibility.Collapsed;
         _spotifyClock.IsEnabled = spotify;
         if (claude) LoadSessions();
         else if (spotify) RenderSpotify();
+        else if (projects) LoadProjects();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -235,6 +243,47 @@ public partial class LauncherPanel : Window
         ClaudeRow.Background = row == ClaudeRow ? SelectedFill : Brushes.Transparent;
         AppsRow.Background = row == AppsRow ? SelectedFill : Brushes.Transparent;
         SpotifyRow.Background = row == SpotifyRow ? SelectedFill : Brushes.Transparent;
+        ProjectsRow.Background = row == ProjectsRow ? SelectedFill : Brushes.Transparent;
+    }
+
+    // ---- Projects: the folders Claude Code has worked in ----
+
+    private async void LoadProjects()
+    {
+        var version = ++_loadVersion;
+        try
+        {
+            var projects = await Task.Run(() => ClaudeLauncher.Projects(ProjectCount));
+            if (version != _loadVersion) return;
+            var now = DateTimeOffset.Now;
+            var items = projects.Select(p => new ProjectVm(p.Cwd,
+                System.IO.Path.GetFileName(p.Cwd.TrimEnd('\\')) is { Length: > 0 } n ? n : p.Cwd,
+                $"{RelativeTime.Format(p.LastActive, now)} · {p.Cwd}")).ToList();
+            ProjectList.ItemsSource = items;
+            ProjectsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("launcher: projects", ex);
+        }
+    }
+
+    private void OnProjectClick(object sender, RoutedEventArgs e) =>
+        OnProject(sender, e, ClaudeLauncher.NewSession, handled: false);
+
+    private void OnProjectCodeClick(object sender, RoutedEventArgs e) => OnProject(sender, e, ClaudeLauncher.OpenVsCode);
+
+    private void OnProjectFolderClick(object sender, RoutedEventArgs e) => OnProject(sender, e, ClaudeLauncher.OpenExplorer);
+
+    private void OnProjectTerminalClick(object sender, RoutedEventArgs e) => OnProject(sender, e, ClaudeLauncher.OpenTerminal);
+
+    // Row actions sit inside the row button: they mark the click handled so the row does not run too.
+    private void OnProject(object sender, RoutedEventArgs e, Action<string> open, bool handled = true)
+    {
+        e.Handled = handled;
+        if ((sender as FrameworkElement)?.DataContext is not ProjectVm vm) return;
+        open(vm.Cwd);
+        HideMenu();
     }
 
     // ---- Spotify ----
@@ -315,11 +364,11 @@ public partial class LauncherPanel : Window
         catch (Exception ex)
         {
             Log.Error("launcher: claude sessions", ex);
-            if (version == _loadVersion) RenderSessions(new List<ClaudeSession>(), new HashSet<string>());
+            if (version == _loadVersion) RenderSessions(new List<ClaudeSession>(), new Dictionary<string, ClaudeRunning>());
         }
     }
 
-    private void RenderSessions(List<ClaudeSession> sessions, HashSet<string> running)
+    private void RenderSessions(List<ClaudeSession> sessions, Dictionary<string, ClaudeRunning> running)
     {
         var now = DateTimeOffset.Now;
         var pinned = _settings.PinnedSessions;
@@ -328,13 +377,15 @@ public partial class LauncherPanel : Window
             .ThenByDescending(s => s.LastActive)
             .Select(s =>
             {
-                var open = running.Contains(s.Id);
+                running.TryGetValue(s.Id, out var run);
+                var open = run is not null;
                 var isPinned = pinned.Contains(s.Id, StringComparer.OrdinalIgnoreCase);
                 var project = System.IO.Path.GetFileName(s.Cwd.TrimEnd('\\'));
-                var detail = $"{project} · {RelativeTime.Format(s.LastActive, now)}" + (open ? " · abierta" : "");
+                var state = run is null ? "" : run.IsBusy ? " · trabajando" : " · esperando";
+                var detail = $"{project} · {RelativeTime.Format(s.LastActive, now)}{state}";
                 return new SessionVm(s, s.Title, detail, open ? Visibility.Visible : Visibility.Collapsed,
-                    open ? "Ya está abierta en otra pestaña" : $"Continuar en Terminal\n{s.Cwd}",
-                    open ? 0.6 : 1, isPinned ? UnpinGlyph : PinGlyph, isPinned ? "Desfijar" : "Fijar arriba", open);
+                    open ? "Abierta: clic para ir a su ventana" : $"Continuar en Terminal\n{s.Cwd}",
+                    1, isPinned ? UnpinGlyph : PinGlyph, isPinned ? "Desfijar" : "Fijar arriba", run);
             })
             .ToList();
         SessionList.ItemsSource = items;
@@ -344,9 +395,10 @@ public partial class LauncherPanel : Window
     private void OnSessionClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not SessionVm vm) return;
-        // Two Claude Code processes on one session overwrite each other's transcript.
-        if (vm.IsOpen) return;
-        ClaudeLauncher.Resume(vm.Session);
+        // Two Claude Code processes on one session overwrite each other's transcript: an open
+        // session is brought to the front instead of resumed again.
+        if (vm.Running is { } run) ClaudeLauncher.Focus(run.Pid);
+        else ClaudeLauncher.Resume(vm.Session);
         HideMenu();
     }
 

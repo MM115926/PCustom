@@ -5,6 +5,16 @@ namespace PCustom.Core.Launcher;
 
 public sealed record ClaudeSession(string Id, string Cwd, string Title, DateTimeOffset LastActive);
 
+/// <summary>A running Claude Code process, from its record in <c>~/.claude/sessions</c>.</summary>
+public sealed record ClaudeRunning(string SessionId, int Pid, string Status, string Cwd, string Name)
+{
+    public const string BusyStatus = "busy";
+
+    public bool IsBusy => string.Equals(Status, BusyStatus, StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed record ClaudeProject(string Cwd, DateTimeOffset LastActive);
+
 /// <summary>
 /// Reads Claude Code's own records: one transcript per session in
 /// <c>~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</c> (subagent transcripts live in subfolders),
@@ -82,8 +92,8 @@ public static partial class ClaudeSessions
         return result;
     }
 
-    /// <summary>Session id and process id of one running-session record, or null if unreadable.</summary>
-    public static (string SessionId, int Pid)? ReadRunning(string json)
+    /// <summary>One running-session record, or null if unreadable.</summary>
+    public static ClaudeRunning? ReadRunning(string json)
     {
         try
         {
@@ -92,12 +102,56 @@ public static partial class ClaudeSessions
             if (root.ValueKind != JsonValueKind.Object) return null;
             if (!root.TryGetProperty("sessionId", out var id) || id.ValueKind != JsonValueKind.String) return null;
             if (!root.TryGetProperty("pid", out var pid) || !pid.TryGetInt32(out var p)) return null;
-            return (id.GetString()!, p);
+            return new ClaudeRunning(id.GetString()!, p, Text(root, "status"), Text(root, "cwd"), Text(root, "name"));
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    private static string Text(JsonElement obj, string property) =>
+        obj.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+
+    /// <summary>
+    /// Folders Claude Code has worked in, most recent first: per project, the folder of its newest
+    /// transcript (read only up to the first line naming it).
+    /// </summary>
+    public static List<ClaudeProject> Projects(string root, int count, Func<string, IEnumerable<string>> readLines,
+        Func<string, bool> folderExists)
+    {
+        var projects = Path.Combine(root, "projects");
+        if (!Directory.Exists(projects)) return new();
+        var newest = Directory.EnumerateDirectories(projects)
+            .Select(d => Directory.EnumerateFiles(d, "*.jsonl", SearchOption.TopDirectoryOnly)
+                .Select(f => new FileInfo(f))
+                .Where(f => IsSessionId(Path.GetFileNameWithoutExtension(f.Name)))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .FirstOrDefault())
+            .Where(f => f is not null)
+            .OrderByDescending(f => f!.LastWriteTimeUtc);
+        var result = new List<ClaudeProject>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in newest)
+        {
+            if (result.Count >= count) break;
+            var cwd = FirstCwd(readLines(f!.FullName));
+            if (string.IsNullOrWhiteSpace(cwd) || !folderExists(cwd) || !seen.Add(cwd.TrimEnd('\\'))) continue;
+            result.Add(new ClaudeProject(cwd, new DateTimeOffset(f.LastWriteTimeUtc, TimeSpan.Zero)));
+        }
+        return result;
+    }
+
+    /// <summary>The working folder named by the first line that has one; stops reading there.</summary>
+    public static string? FirstCwd(IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (!line.Contains("\"cwd\":", StringComparison.Ordinal)) continue;
+            var cwd = ReadString(line, "cwd");
+            if (!string.IsNullOrWhiteSpace(cwd)) return cwd;
+        }
+        return null;
     }
 
     private static string? ReadString(string line, string property)
