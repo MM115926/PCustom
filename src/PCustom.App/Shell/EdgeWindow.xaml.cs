@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -13,6 +14,7 @@ using PCustom.App.Modules;
 using PCustom.App.Settings;
 using PCustom.Core.Settings;
 using PCustom.Core.Shell;
+using Windows.UI.ViewManagement;
 
 namespace PCustom.App.Shell;
 
@@ -22,8 +24,13 @@ public partial class EdgeWindow : Window
     // this window is never activated (WS_EX_NOACTIVATE), so it would never show the acrylic.
     internal const BackdropKind BackdropMode = BackdropKind.AccentAcrylic;
 
-    private const double StripWidth = 6;
-    private const double StripNearWidth = 10;
+    private const double StripThickness = 6;
+    private const double StripNearThickness = 10;
+    private const double StripLength = 70;
+    // Move mode: a bigger handle, easier to grab than the strip.
+    private const double HandleThickness = 12;
+    private const double HandleLength = 90;
+    private const int DragThresholdPx = 4;
     // The neighbouring monitor shares the screen edge, so the cursor rarely rests on the 6 px
     // strip itself; this band (cursor math only, no window) is what counts as hovering it.
     private const double HotZoneInward = 20;
@@ -31,10 +38,11 @@ public partial class EdgeWindow : Window
     // No dwell: a cursor that moved at most this much since the previous tick is resting and opens
     // the panel at once; a faster one is crossing onto the neighbouring monitor.
     private const double RestThreshold = 12;
-    private const double StripHeight = 70;
     private const double PanelWidth = 300;
+    private const double PanelMaxHeightFraction = 0.7;
     private const int FullscreenCheckEveryTicks = 25;
     private const double SlideOffset = 28;
+    private const string HandleTip = "Arrastra para mover · clic para fijar";
     private static readonly Duration SurfaceOpenDuration = TimeSpan.FromMilliseconds(200);
     private static readonly Duration ContentInDuration = TimeSpan.FromMilliseconds(140);
     private static readonly Duration ContentOutDuration = TimeSpan.FromMilliseconds(90);
@@ -43,6 +51,7 @@ public partial class EdgeWindow : Window
     private static readonly Brush IdleBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
     private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
     private static readonly Brush PendingBrush = Frozen(Color.FromRgb(0x25, 0xD3, 0x66));
+    private readonly Brush _handleBrush = SystemAccentBrush();
 
     private readonly ModuleHost _host;
     private readonly SettingsStore _store;
@@ -50,6 +59,7 @@ public partial class EdgeWindow : Window
     private readonly HoverController _hover = new(TimeSpan.Zero, TimeSpan.FromMilliseconds(400));
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly DragGesture _drag = new(DragThresholdPx);
     private IntPtr _hwnd;
     private int _ticks;
     private bool _fullscreenHidden;
@@ -62,16 +72,32 @@ public partial class EdgeWindow : Window
     // True while the close animation runs: hover is already Collapsed but the window is still
     // shrinking toward the strip.
     private bool _closing;
+    // Placement works in physical pixels on one monitor; WPF's Left/Top/Width/Height are not used,
+    // since they are DIPs of whatever monitor the window currently sits on.
+    private IReadOnlyList<MonitorArea> _monitors = Array.Empty<MonitorArea>();
+    private MonitorArea _monitor = null!;
+    // Last rect the window was placed at; reasserted when a DPI change makes WPF resize the window.
+    private PixelRect _target;
+    // Final rect of the expanded panel while it is shown or animating.
+    private PixelRect _panelRect;
+    private bool _moveMode;
+    // After locking the handle the cursor is still on it; the panel must not pop open until the
+    // cursor has left the hot zone once.
+    private bool _hoverSuppressed;
+    // True once the panel is fully open. Content that grows or shrinks then re-sizes it; while it
+    // opens, placing the window lays it out synchronously, and that must not cut the animation short.
+    private bool _panelSettled;
     // Surface animation. The accent acrylic covers the whole window, so the window itself grows out
-    // of the screen edge; WPF animations cannot drive the HWND size, so it is stepped per frame.
+    // of the screen edge; WPF animations cannot drive the HWND size, so it is stepped per frame. The
+    // animated value is the window depth from the edge, in physical pixels.
     private bool _surfaceAnimating;
-    private double _surfaceFrom;
-    private double _surfaceTo;
+    private int _surfaceFrom;
+    private int _surfaceTo;
     private TimeSpan _surfaceStart;
     private TimeSpan _surfaceDuration;
     private IEasingFunction _surfaceEase = new CubicEase();
     private Action? _surfaceDone;
-    private double _surfaceWidth = StripWidth;
+    private int _surfaceDepth;
 
     public EdgeWindow(ModuleHost host, SettingsStore store, AppSettings settings)
     {
@@ -84,15 +110,24 @@ public partial class EdgeWindow : Window
         _host.Signals.PendingChanged += (_, _) => UpdateStrip();
         _host.Signals.Pulse += (_, _) => Blink();
         _timer.Tick += OnTick;
-        SizeChanged += (_, _) => { if (_hover.State == HoverState.Expanded) ClampTop(); };
-        DpiChanged += (_, _) => Relayout();
+        Scroller.ScrollChanged += (_, e) =>
+        {
+            if (e.ExtentHeightChange != 0 && _panelSettled) LayoutExpanded();
+        };
+        // WPF has already applied the rect WndProc handed it; this settles the final layout once the
+        // new DPI is in effect (it also covers a scale change of the monitor the window is on).
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(AfterDpiChange, DispatcherPriority.Background);
         SystemParameters.StaticPropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SystemParameters.WorkArea)) Relayout();
         };
+        Strip.MouseLeftButtonDown += OnHandleDown;
+        Strip.MouseMove += OnHandleMove;
+        Strip.MouseLeftButtonUp += OnHandleUp;
+        Strip.LostMouseCapture += OnHandleCaptureLost;
 
+        RefreshMonitors();
         RebuildModules();
-        LayoutCollapsed();
         UpdateStrip();
     }
 
@@ -108,15 +143,32 @@ public partial class EdgeWindow : Window
         source.AddHook(WndProc);
         Backdrop.Apply(_hwnd, BackdropMode);
         Backdrop.SetCorners(_hwnd, Backdrop.CornerRoundSmall);
+        LayoutCollapsed();
+        Loaded += (_, _) => Relayout();
         _timer.Start();
     }
 
-    private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Native.WM_MOUSEACTIVATE)
+        switch (msg)
         {
-            handled = true;
-            return (IntPtr)Native.MA_NOACTIVATE;
+            case Native.WM_MOUSEACTIVATE:
+                handled = true;
+                return (IntPtr)Native.MA_NOACTIVATE;
+            case Native.WM_DPICHANGED:
+                // Windows suggests the old rect scaled by the DPI ratio, which is not where the strip
+                // goes. Not handled: WPF still rescales its content and applies this rect instead.
+                Marshal.StructureToPtr(new Native.RECT
+                {
+                    Left = _target.Left, Top = _target.Top, Right = _target.Right, Bottom = _target.Bottom,
+                }, lParam, false);
+                break;
+            case Native.WM_DISPLAYCHANGE:
+                Dispatcher.InvokeAsync(Relayout);
+                break;
+            case Native.WM_SETTINGCHANGE when wParam == Native.SPI_SETWORKAREA:
+                Dispatcher.InvokeAsync(Relayout);
+                break;
         }
         return IntPtr.Zero;
     }
@@ -124,21 +176,26 @@ public partial class EdgeWindow : Window
     private void OnTick(object? sender, EventArgs e)
     {
         if (++_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
-        if (_fullscreenHidden) return;
+        if (_fullscreenHidden || _moveMode) return;
 
         Native.GetCursorPos(out var p);
         Native.GetWindowRect(_hwnd, out var r);
-        var dpi = VisualTreeHelper.GetDpi(this);
+        var scale = _monitor.Scale;
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
         _lastCursor = p;
         var window = new PixelRect(r.Left, r.Top, r.Right, r.Bottom);
         var panelShown = _hover.State == HoverState.Expanded || _closing;
         if (!panelShown) _stripRect = window;
         var inside = EdgeHitTest.IsHovering(p.X, p.Y, window, _stripRect, panelShown, _settings.Edge,
-            (int)Math.Round(HotZoneInward * dpi.DpiScaleX),
-            (int)Math.Round(HotZonePadding * dpi.DpiScaleY));
+            (int)Math.Round(HotZoneInward * scale),
+            (int)Math.Round(HotZonePadding * scale));
+        if (_hoverSuppressed)
+        {
+            if (inside) inside = false;
+            else _hoverSuppressed = false;
+        }
         if (!panelShown) SetNear(inside);
-        if (!_hover.Update(inside, moved, RestThreshold * dpi.DpiScaleX, _clock.Elapsed)) return;
+        if (!_hover.Update(inside, moved, RestThreshold * scale, _clock.Elapsed)) return;
         if (_hover.State == HoverState.Expanded) Expand();
         else Collapse();
     }
@@ -197,37 +254,34 @@ public partial class EdgeWindow : Window
 
     private static string Fmt(PixelRect r) => $"{r.Left},{r.Top}-{r.Right},{r.Bottom}";
 
+    private bool AlongVertical => _settings.Edge is EdgeSide.Left or EdgeSide.Right;
+
     private void Expand()
     {
         _near = false;
-        // WPF presents no new content while the window is resized every frame, so the surface grows
-        // first and the content fades in once it has settled (and fades out before it shrinks).
-        var contentDelay = _surfaceWidth >= PanelWidth ? TimeSpan.Zero : SurfaceOpenDuration.TimeSpan;
+        _panelSettled = false;
         if (_closing)
         {
-            // Re-entered while closing: grow back from the current width.
+            // Re-entered while closing: grow back from the current depth.
             _closing = false;
         }
         else
         {
             Strip.Visibility = Visibility.Collapsed;
             StopPanelAnimations(ClosedOffset, 0);
-            PanelRoot.Width = PanelWidth;
-            PanelRoot.HorizontalAlignment = _settings.Edge == EdgeSide.Right
-                ? HorizontalAlignment.Right
-                : HorizontalAlignment.Left;
+            AlignPanel();
             PanelRoot.Visibility = Visibility.Visible;
-            // Final height and top first, at the strip's width; then only the width animates.
-            var wa = SystemParameters.WorkArea;
-            MaxHeight = wa.Height * 0.7;
-            SizeToContent = SizeToContent.Height;
-            UpdateLayout();
-            ClampTop();
+            // Final extent along the edge first, at the strip's depth; then only the depth animates.
+            _panelRect = MeasurePanel();
             Native.GetWindowRect(_hwnd, out var r);
-            _surfaceWidth = (r.Right - r.Left) / VisualTreeHelper.GetDpi(this).DpiScaleX;
+            SetSurfaceDepth(AlongVertical ? r.Right - r.Left : r.Bottom - r.Top);
             Backdrop.SetCorners(_hwnd, Backdrop.CornerRound);
         }
-        AnimateSurface(PanelWidth, SurfaceOpenDuration, EasingMode.EaseOut, TimeSpan.Zero, onCompleted: LayoutExpanded);
+        // WPF presents no new content while the window is resized every frame, so the surface grows
+        // first and the content fades in once it has settled (and fades out before it shrinks).
+        var full = PanelDepth(_panelRect);
+        var contentDelay = _surfaceDepth >= full ? TimeSpan.Zero : SurfaceOpenDuration.TimeSpan;
+        AnimateSurface(full, SurfaceOpenDuration, EasingMode.EaseOut, TimeSpan.Zero, onCompleted: LayoutExpanded);
         AnimatePanel(0, 1, ContentInDuration, EasingMode.EaseOut, contentDelay);
     }
 
@@ -235,51 +289,55 @@ public partial class EdgeWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        _panelSettled = false;
         AnimatePanel(ClosedOffset, 0, ContentOutDuration, EasingMode.EaseIn, TimeSpan.Zero);
-        AnimateSurface(StripWidth, SurfaceCloseDuration, EasingMode.EaseIn, ContentOutDuration.TimeSpan,
+        AnimateSurface(ToPx(StripThickness), SurfaceCloseDuration, EasingMode.EaseIn, ContentOutDuration.TimeSpan,
             onCompleted: FinishCollapse);
     }
 
     private void FinishCollapse()
     {
         _closing = false;
+        _panelSettled = false;
         StopSurfaceAnimation();
         StopPanelAnimations(ClosedOffset, 0);
         PanelRoot.Visibility = Visibility.Collapsed;
         Strip.Visibility = Visibility.Visible;
         if (_settingsOpen) ToggleSettings();
         LayoutCollapsed();
-        _surfaceWidth = StripWidth;
         if (_hwnd != IntPtr.Zero) Backdrop.SetCorners(_hwnd, Backdrop.CornerRoundSmall);
     }
 
-    private double ClosedOffset => _settings.Edge == EdgeSide.Right ? SlideOffset : -SlideOffset;
+    // The content slides in from the active edge.
+    private double ClosedOffset => _settings.Edge is EdgeSide.Right or EdgeSide.Bottom ? SlideOffset : -SlideOffset;
+
+    private DependencyProperty SlideProperty => AlongVertical ? TranslateTransform.XProperty : TranslateTransform.YProperty;
 
     // Starts from the current animated values, so reversing mid-animation does not jump.
-    private void AnimatePanel(double x, double opacity, Duration duration, EasingMode mode, TimeSpan delay)
+    private void AnimatePanel(double offset, double opacity, Duration duration, EasingMode mode, TimeSpan delay)
     {
         var ease = new CubicEase { EasingMode = mode };
-        _slide.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(x, duration) { EasingFunction = ease, BeginTime = delay });
+        _slide.BeginAnimation(SlideProperty,
+            new DoubleAnimation(offset, duration) { EasingFunction = ease, BeginTime = delay });
         PanelRoot.BeginAnimation(OpacityProperty,
             new DoubleAnimation(opacity, duration) { EasingFunction = ease, BeginTime = delay });
     }
 
-    private void StopPanelAnimations(double x, double opacity)
+    private void StopPanelAnimations(double offset, double opacity)
     {
         _slide.BeginAnimation(TranslateTransform.XProperty, null);
-        PanelRoot.BeginAnimation(OpacityProperty, null);
-        _slide.X = x;
+        _slide.BeginAnimation(TranslateTransform.YProperty, null);
+        _slide.X = AlongVertical ? offset : 0;
+        _slide.Y = AlongVertical ? 0 : offset;
         PanelRoot.Opacity = opacity;
     }
 
-    // Animates the window width (DIP) from its current value after a delay. A newer call replaces
-    // the pending one, including its completion.
-    private void AnimateSurface(double toWidth, Duration duration, EasingMode mode, TimeSpan delay,
-        Action onCompleted)
+    // Animates the window depth (physical px) from its current value after a delay. A newer call
+    // replaces the pending one, including its completion.
+    private void AnimateSurface(int toDepth, Duration duration, EasingMode mode, TimeSpan delay, Action onCompleted)
     {
-        _surfaceFrom = _surfaceWidth;
-        _surfaceTo = toWidth;
+        _surfaceFrom = _surfaceDepth;
+        _surfaceTo = toDepth;
         _surfaceStart = _clock.Elapsed + delay;
         _surfaceDuration = duration.TimeSpan;
         _surfaceEase = new CubicEase { EasingMode = mode };
@@ -300,69 +358,121 @@ public partial class EdgeWindow : Window
     private void OnSurfaceFrame(object? sender, EventArgs e)
     {
         var t = Math.Clamp((_clock.Elapsed - _surfaceStart) / _surfaceDuration, 0, 1);
-        SetSurfaceWidth(_surfaceFrom + (_surfaceTo - _surfaceFrom) * _surfaceEase.Ease(t));
+        SetSurfaceDepth((int)Math.Round(_surfaceFrom + (_surfaceTo - _surfaceFrom) * _surfaceEase.Ease(t)));
         if (t < 1) return;
         var done = _surfaceDone;
         StopSurfaceAnimation();
         done?.Invoke();
     }
 
-    // One SetWindowPos moving the inner edge only, so the window never extends past the screen edge
-    // onto a neighbouring monitor (separate Left and Width sets would, for a frame).
-    private void SetSurfaceWidth(double width)
+    // The part of the panel rect that is `depth` px deep from the screen edge, applied in one
+    // SetWindowPos: the window only ever covers part of the final panel, so it never extends past
+    // the work area onto a neighbouring monitor.
+    private void SetSurfaceDepth(int depth)
     {
-        _surfaceWidth = width;
-        Native.GetWindowRect(_hwnd, out var r);
-        var px = Math.Max(1, (int)Math.Round(width * VisualTreeHelper.GetDpi(this).DpiScaleX));
-        if (px == r.Right - r.Left) return;
-        var x = _settings.Edge == EdgeSide.Right ? r.Right - px : r.Left;
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, x, r.Top, px, r.Bottom - r.Top,
-            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+        var p = _panelRect;
+        depth = Math.Clamp(depth, 1, Math.Max(1, PanelDepth(p)));
+        _surfaceDepth = depth;
+        Place(_settings.Edge switch
+        {
+            EdgeSide.Left => p with { Right = p.Left + depth },
+            EdgeSide.Top => p with { Bottom = p.Top + depth },
+            EdgeSide.Bottom => p with { Top = p.Bottom - depth },
+            _ => p with { Left = p.Right - depth },
+        });
+    }
+
+    private int PanelDepth(PixelRect p) => AlongVertical ? p.Right - p.Left : p.Bottom - p.Top;
+
+    private int ToPx(double dip) => Math.Max(1, (int)Math.Round(dip * _monitor.Scale));
+
+    // The panel keeps its final size while the window grows, anchored to the screen edge, so the
+    // growing window uncovers it from the edge inward.
+    private void AlignPanel()
+    {
+        PanelRoot.Width = PanelWidth;
+        PanelRoot.HorizontalAlignment = _settings.Edge switch
+        {
+            EdgeSide.Right => HorizontalAlignment.Right,
+            EdgeSide.Left => HorizontalAlignment.Left,
+            _ => HorizontalAlignment.Center,
+        };
+        PanelRoot.VerticalAlignment = _settings.Edge == EdgeSide.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+    }
+
+    // Content height in DIP, capped at a share of the work-area height; the rest scrolls.
+    private PixelRect MeasurePanel()
+    {
+        var wa = _monitor.WorkArea;
+        var cap = (wa.Bottom - wa.Top) / _monitor.Scale * PanelMaxHeightFraction;
+        PanelRoot.Height = double.NaN;
+        PanelRoot.Measure(new Size(PanelWidth, double.PositiveInfinity));
+        var height = Math.Min(Math.Ceiling(PanelRoot.DesiredSize.Height), cap);
+        PanelRoot.Height = height;
+        return EdgePlacement.PanelRect(_monitor, _settings.Edge, _settings.Offset, PanelWidth, height);
     }
 
     private void Relayout()
     {
+        if (_drag.IsActive) return;
+        RefreshMonitors();
         if (_closing) FinishCollapse();
-        else if (_hover.State == HoverState.Expanded) LayoutExpanded();
+        else if (_hover.State == HoverState.Expanded)
+        {
+            // Mid-open, the completion lays it out with fresh measurements.
+            if (!_surfaceAnimating) LayoutExpanded();
+        }
         else LayoutCollapsed();
     }
 
-    private static double AnchorTop(Rect workArea) => workArea.Top + workArea.Height * 0.3;
+    private void AfterDpiChange()
+    {
+        if (_drag.IsActive || _surfaceAnimating) Place(_target, force: true);
+        else Relayout();
+    }
+
+    private void RefreshMonitors()
+    {
+        var monitors = Monitors.Enumerate();
+        if (monitors.Count > 0) _monitors = monitors;
+        else if (_monitors.Count == 0)
+        {
+            Log.Info("no monitors enumerated; using the primary work area");
+            var wa = SystemParameters.WorkArea;
+            _monitors = new[]
+            {
+                new MonitorArea("", true, new PixelRect((int)wa.Left, (int)wa.Top, (int)wa.Right, (int)wa.Bottom), 1.0),
+            };
+        }
+        _monitor = EdgePlacement.ResolveMonitor(_settings.Monitor, _monitors);
+    }
 
     private void LayoutCollapsed()
     {
-        var wa = SystemParameters.WorkArea;
-        SizeToContent = SizeToContent.Manual;
-        var width = _near ? StripNearWidth : StripWidth;
-        Height = StripHeight;
-        PlaceHorizontally(wa, width);
-        Top = AnchorTop(wa);
+        Grip.Orientation = AlongVertical ? Orientation.Vertical : Orientation.Horizontal;
+        var thickness = _moveMode ? HandleThickness : _near ? StripNearThickness : StripThickness;
+        var length = _moveMode ? HandleLength : StripLength;
+        Place(EdgePlacement.StripRect(_monitor, _settings.Edge, _settings.Offset, thickness, length));
+        _surfaceDepth = ToPx(thickness);
     }
 
     private void LayoutExpanded()
     {
-        var wa = SystemParameters.WorkArea;
-        MaxHeight = wa.Height * 0.7;
-        PlaceHorizontally(wa, PanelWidth);
-        SizeToContent = SizeToContent.Height;
-        ClampTop();
+        AlignPanel();
+        _panelRect = MeasurePanel();
+        _surfaceDepth = PanelDepth(_panelRect);
+        Place(_panelRect);
+        _panelSettled = true;
     }
 
-    // Left and Width are applied as two separate moves; order them so the window never extends
-    // past the work area (with a monitor beside it, a spill shows on that monitor for a frame).
-    private void PlaceHorizontally(Rect wa, double width)
+    private void Place(PixelRect r, bool force = false)
     {
-        var left = _settings.Edge == EdgeSide.Right ? wa.Right - width : wa.Left;
-        if (width > Width)
-        {
-            Left = left;
-            Width = width;
-        }
-        else
-        {
-            Width = width;
-            Left = left;
-        }
+        _target = r;
+        if (_hwnd == IntPtr.Zero) return;
+        Native.GetWindowRect(_hwnd, out var cur);
+        if (!force && cur.Left == r.Left && cur.Top == r.Top && cur.Right == r.Right && cur.Bottom == r.Bottom) return;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top,
+            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
     }
 
     private void SetNear(bool near)
@@ -373,16 +483,100 @@ public partial class EdgeWindow : Window
         UpdateStrip();
     }
 
-    private void ClampTop()
+    // ---- Move mode: never persisted, the app always starts locked ----
+
+    private void EnterMoveMode()
     {
-        var wa = SystemParameters.WorkArea;
-        var top = AnchorTop(wa) - 20;
-        if (top + ActualHeight > wa.Bottom) top = wa.Bottom - ActualHeight;
-        Top = Math.Max(wa.Top, top);
+        _moveMode = true;
+        _near = false;
+        _hover.ForceCollapse();
+        FinishCollapse();
+        RefreshMonitors();
+        LayoutCollapsed();
+        UpdateStrip();
+        Log.Info("move mode on");
     }
 
-    private void UpdateStrip() =>
-        Strip.Background = _host.Signals.HasPending ? PendingBrush : _near ? NearBrush : IdleBrush;
+    private void Lock()
+    {
+        _moveMode = false;
+        _hoverSuppressed = true;
+        _store.Save(_settings);
+        LayoutCollapsed();
+        UpdateStrip();
+        Log.Info("move mode off");
+    }
+
+    private void OnHandleDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_moveMode) return;
+        Native.GetCursorPos(out var p);
+        Native.GetWindowRect(_hwnd, out var r);
+        _drag.Begin(new PixelPoint(p.X, p.Y), new PixelRect(r.Left, r.Top, r.Right, r.Bottom));
+        Strip.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnHandleMove(object sender, MouseEventArgs e)
+    {
+        if (!_drag.IsActive) return;
+        Native.GetCursorPos(out var c);
+        var p = new PixelPoint(c.X, c.Y);
+        if (!_drag.Move(p)) return;
+        // Sized for the monitor under the cursor, in the orientation of the edge it was dragged from.
+        var scale = EdgePlacement.Snap(p, _monitors, HandleLength).Monitor.Scale;
+        var thick = Math.Max(1, (int)Math.Round(HandleThickness * scale));
+        var length = Math.Max(1, (int)Math.Round(HandleLength * scale));
+        Place(AlongVertical ? _drag.HandleAt(p, thick, length) : _drag.HandleAt(p, length, thick));
+    }
+
+    private void OnHandleUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_drag.IsActive) return;
+        Native.GetCursorPos(out var c);
+        var p = new PixelPoint(c.X, c.Y);
+        // Ended before the capture is released: the release raises LostMouseCapture, which must
+        // find no gesture in progress.
+        var dragged = _drag.End(p);
+        Strip.ReleaseMouseCapture();
+        e.Handled = true;
+        if (dragged) SnapTo(p);
+        else Lock();
+    }
+
+    // Capture taken away mid-gesture (e.g. the window was hidden for fullscreen): a drag still lands
+    // where the cursor is; an unfinished click does nothing.
+    private void OnHandleCaptureLost(object sender, MouseEventArgs e)
+    {
+        if (!_drag.IsActive) return;
+        Native.GetCursorPos(out var c);
+        var p = new PixelPoint(c.X, c.Y);
+        if (_drag.End(p)) SnapTo(p);
+    }
+
+    private void SnapTo(PixelPoint p)
+    {
+        RefreshMonitors();
+        var (monitor, edge, offset) = EdgePlacement.Snap(p, _monitors, HandleLength);
+        _settings.Monitor = monitor.DeviceName;
+        _settings.Edge = edge;
+        _settings.Offset = offset;
+        _store.Save(_settings);
+        _monitor = monitor;
+        LayoutCollapsed();
+        Log.Info(FormattableString.Invariant($"placed on {monitor.DeviceName} {edge} offset={offset:F3}"));
+    }
+
+    private void UpdateStrip()
+    {
+        Strip.Background = _moveMode ? _handleBrush
+            : _host.Signals.HasPending ? PendingBrush
+            : _near ? NearBrush
+            : IdleBrush;
+        Grip.Visibility = _moveMode ? Visibility.Visible : Visibility.Collapsed;
+        Strip.ToolTip = _moveMode ? HandleTip : null;
+        Strip.Cursor = _moveMode ? Cursors.SizeAll : null;
+    }
 
     private void Blink()
     {
@@ -418,7 +612,7 @@ public partial class EdgeWindow : Window
     {
         _settingsOpen = !_settingsOpen;
         Scroller.Content = _settingsOpen
-            ? new SettingsView(_settings, _host.Modules, OnSettingsChanged)
+            ? new SettingsView(_settings, _host.Modules, OnSettingsChanged, EnterMoveMode)
             : ModuleStack;
         GearButton.Content = _settingsOpen ? "\uE711" : "\uE713";
     }
@@ -429,6 +623,21 @@ public partial class EdgeWindow : Window
         RebuildModules();
         _ = StartupRegistration.ApplyAsync(_settings.LaunchAtStartup);
         Relayout();
+    }
+
+    // The handle must not read as the WhatsApp green, so it takes the Windows accent color.
+    private static Brush SystemAccentBrush()
+    {
+        try
+        {
+            var c = new UISettings().GetColorValue(UIColorType.Accent);
+            return Frozen(Color.FromArgb(c.A, c.R, c.G, c.B));
+        }
+        catch (COMException ex)
+        {
+            Log.Error("accent color", ex);
+            return Frozen(Color.FromRgb(0x00, 0x78, 0xD4));
+        }
     }
 
     private static Brush Frozen(Color c)
