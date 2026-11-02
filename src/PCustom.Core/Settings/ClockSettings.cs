@@ -19,8 +19,8 @@ public sealed class ClockSettings : IFloatingSpot
     /// <summary>Height of the digits, in DIP.</summary>
     public double Size { get; set; } = DefaultSize;
 
-    /// <summary>Opacity of the whole clock (card and digits) while shown, 0..1.</summary>
-    public double Opacity { get; set; } = 1;
+    /// <summary>Opacity of the card behind the digits, 0..1 (1 is solid).</summary>
+    public double Opacity { get; set; } = 0.5;
 
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
@@ -28,6 +28,6 @@ public sealed class ClockSettings : IFloatingSpot
         X = double.IsFinite(X) ? Math.Clamp(X, 0, 1) : 0.5;
         Y = double.IsFinite(Y) ? Math.Clamp(Y, 0, 1) : 0.05;
         Size = double.IsFinite(Size) ? Math.Clamp(Size, MinSize, MaxSize) : DefaultSize;
-        Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, MinOpacity, 1) : 1;
+        Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, MinOpacity, 1) : 0.5;
     }
 }
