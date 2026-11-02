@@ -23,6 +23,12 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (e.Args.Length > 0 && e.Args[0] == Watchdog.Arg)
+        {
+            Watchdog.Run(e.Args);
+            Shutdown();
+            return;
+        }
 
         _singleInstance = new Mutex(true, "PCustom.SingleInstance", out var isFirst);
         if (!isFirst)
