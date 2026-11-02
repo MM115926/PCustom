@@ -36,6 +36,18 @@ internal static class TaskbarRecovery
         return IntPtr.Zero;
     }
 
+    /// <summary>The Shell_TrayWnd that ManagedShell's tray service created in this process, if any.</summary>
+    public static IntPtr FindOwnTray()
+    {
+        var h = IntPtr.Zero;
+        while ((h = TaskbarNative.FindWindowEx(IntPtr.Zero, h, "Shell_TrayWnd", null)) != IntPtr.Zero)
+        {
+            Native.GetWindowThreadProcessId(h, out var pid);
+            if (pid == (uint)Environment.ProcessId) return h;
+        }
+        return IntPtr.Zero;
+    }
+
     public static int GetState(IntPtr tray)
     {
         var abd = new TaskbarNative.APPBARDATA { cbSize = Marshal.SizeOf<TaskbarNative.APPBARDATA>(), hWnd = tray };

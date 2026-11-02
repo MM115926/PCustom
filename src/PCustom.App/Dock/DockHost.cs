@@ -1,4 +1,7 @@
+using System.Windows.Threading;
 using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
+using PCustom.Core.Dock;
 using PCustom.Core.Settings;
 
 namespace PCustom.App.Dock;
@@ -14,11 +17,14 @@ internal sealed class DockHost : IDisposable
     private readonly AppSettings _settings;
     private readonly SettingsStore _store;
     private readonly Func<IntPtr> _watchdogWindow;
+    private readonly DispatcherTimer _trayTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private TaskbarHider? _hider;
     private ShellServices? _services;
     private PinCatalog? _catalog;
     private DockWindow? _window;
     private IntPtr _explorerTray;
+    private IntPtr _ownTray;
+    private TrayWindowWatch _trayWatch = new();
     private bool _watchdogStarted;
     private bool _stopping;
 
@@ -27,9 +33,16 @@ internal sealed class DockHost : IDisposable
         _settings = settings;
         _store = store;
         _watchdogWindow = watchdogWindow;
+        _trayTimer.Tick += (_, _) => CheckOwnTray();
     }
 
     public bool IsRunning => _window is not null;
+
+    /// <summary>
+    /// Raised after the dock stopped (native taskbar already restored) because one of its windows
+    /// was closed or destroyed from outside. The app treats it as a request to exit.
+    /// </summary>
+    public event Action<string>? Lost;
 
     public void Apply()
     {
@@ -67,6 +80,7 @@ internal sealed class DockHost : IDisposable
             _window.Closed += OnWindowClosed;
             _window.Initialize();
             _explorerTray = TaskbarRecovery.FindExplorerTray();
+            WatchOwnTray();
             Log.Info($"dock: started dryRun={dryRun} pins={_settings.Dock.Pins.Count}");
         }
         catch (Exception ex)
@@ -82,6 +96,8 @@ internal sealed class DockHost : IDisposable
         _stopping = true;
         try
         {
+            _trayTimer.Stop();
+            _ownTray = IntPtr.Zero;
             try
             {
                 _window?.Close();
@@ -112,13 +128,51 @@ internal sealed class DockHost : IDisposable
         }
     }
 
+    // A WM_CLOSE from outside (taskkill without /F) can destroy ManagedShell's tray window alone; the
+    // dock would keep running without a tray while the native taskbar stays hidden. Polled, because
+    // the window belongs to ManagedShell and has no event we can hook.
+    private void WatchOwnTray()
+    {
+        _ownTray = TaskbarRecovery.FindOwnTray();
+        _trayWatch = new TrayWindowWatch();
+        if (_ownTray == IntPtr.Zero)
+        {
+            Log.Info("dock: own tray window not found; not watched");
+            return;
+        }
+        _trayTimer.Start();
+    }
+
+    private void CheckOwnTray()
+    {
+        if (_ownTray == IntPtr.Zero) return;
+        var alive = TaskbarNative.IsWindow(_ownTray);
+        var replacement = alive ? IntPtr.Zero : TaskbarRecovery.FindOwnTray();
+        switch (_trayWatch.Check(alive, replacement != IntPtr.Zero))
+        {
+            case TrayCheck.Adopt:
+                Log.Info($"dock: tray window replaced 0x{_ownTray.ToInt64():X} -> 0x{replacement.ToInt64():X}");
+                _ownTray = replacement;
+                break;
+            case TrayCheck.Lost:
+                OnLost($"tray window lost 0x{_ownTray.ToInt64():X}");
+                break;
+        }
+    }
+
     // Closed from outside (WM_CLOSE from taskkill or another tool): without the dock window the
     // user would have no taskbar at all, so stop and give the native one back.
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         if (_stopping) return;
-        Log.Info("dock: window closed externally, restoring the native taskbar");
+        OnLost("window closed externally");
+    }
+
+    private void OnLost(string reason)
+    {
+        Log.Info($"dock: {reason} (hiding={_hider?.IsHiding == true}), restoring the native taskbar");
         Stop();
+        Lost?.Invoke(reason);
     }
 
     private void OnTaskbarCreated()
