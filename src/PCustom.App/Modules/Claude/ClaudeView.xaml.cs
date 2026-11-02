@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using PCustom.App.Shell;
 using PCustom.Core.Launcher;
 
 namespace PCustom.App.Modules.Claude;
@@ -14,7 +15,10 @@ public partial class ClaudeView : UserControl
     {
         InitializeComponent();
         Dot.Fill = accent;
+        Section = new Collapsible("claude", HeaderBar, Body, Chevron);
     }
+
+    public Collapsible Section { get; }
 
     public event Action<WaitingVm>? Open;
     public event Action<WaitingVm>? Dismiss;

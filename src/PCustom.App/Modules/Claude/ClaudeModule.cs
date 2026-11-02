@@ -36,6 +36,7 @@ public sealed class ClaudeModule : IWidgetModule
         _timer.Tick += async (_, _) => await PollAsync();
         _usageTimer.Tick += async (_, _) => await RefreshUsageAsync();
         _view.IsVisibleChanged += (_, _) => UpdateUsageTimer();
+        _view.Section.ExpandedChanged += (_, _) => UpdateUsageTimer();
     }
 
     // Usage is read only while the panel shows it: the transcripts are large.
@@ -46,7 +47,7 @@ public sealed class ClaudeModule : IWidgetModule
 
     private void UpdateUsageTimer()
     {
-        var on = _started && _view.IsVisible;
+        var on = _started && _view.IsVisible && _view.Section.IsExpanded;
         if (on == _usageTimer.IsEnabled) return;
         _usageTimer.IsEnabled = on;
         if (on) _ = RefreshUsageAsync();

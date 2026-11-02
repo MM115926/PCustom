@@ -79,6 +79,7 @@ public partial class App : Application
 
         var store = new SettingsStore(SettingsStore.DefaultPath);
         var settings = store.Load();
+        Collapsible.Init(settings, store);
         _host = new ModuleHost(CreateModules());
         var window = new EdgeWindow(_host, store, settings);
         MainWindow = window;
