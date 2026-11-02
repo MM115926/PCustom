@@ -1,5 +1,6 @@
 using System.Windows;
 using PCustom.App.Diagnostics;
+using PCustom.App.Dock;
 using PCustom.App.Modules;
 using PCustom.App.Modules.WhatsApp;
 using PCustom.App.Shell;
@@ -37,6 +38,7 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         _ = StartupRegistration.ApplyAsync(settings.LaunchAtStartup);
+        ShellSpike.RunIfRequested();
     }
 
     private static IWidgetModule[] CreateModules() => new IWidgetModule[]
