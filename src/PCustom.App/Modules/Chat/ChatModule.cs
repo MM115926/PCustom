@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
 using PCustom.Core.Notifications;
 using PCustom.Core.Presentation;
 
@@ -21,6 +24,9 @@ public sealed class ChatModule : IWidgetModule
     private readonly ChatTracker _tracker;
     private readonly ChatView _view;
     private readonly string _launchTarget;
+    // Apps that leave their toasts in the Action Center after the chat is read (Instagram from Chrome):
+    // PCustom removes them itself when a message is clicked or the app comes to the front.
+    private readonly Func<bool>? _appInFront;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _polling;
     private bool _accessRequested;
@@ -29,8 +35,9 @@ public sealed class ChatModule : IWidgetModule
     private static readonly Color InstagramPink = Color.FromRgb(0xE1, 0x30, 0x6C);
 
     private ChatModule(string id, string name, Color accent, INotificationSource source, Func<RawToast, bool> matches,
-        ChatView view, string launchTarget)
+        ChatView view, string launchTarget, Func<bool>? appInFront = null)
     {
+        _appInFront = appInFront;
         Id = id;
         Accent = accent;
         DisplayName = name;
@@ -38,7 +45,7 @@ public sealed class ChatModule : IWidgetModule
         _tracker = new ChatTracker(matches);
         _view = view;
         _launchTarget = launchTarget;
-        _view.MessageClicked += (_, _) => Launch();
+        _view.MessageClicked += (_, _) => OnMessageClicked();
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
@@ -53,7 +60,7 @@ public sealed class ChatModule : IWidgetModule
         "instagram", "Instagram", InstagramPink, source, ChatTracker.IsInstagram,
         new ChatView("Instagram", Frozen(InstagramPink),
             "¿No llegan nunca? Permite los avisos de Instagram en Chrome y en Windows", "ms-settings:notifications"),
-        "https://www.instagram.com/direct/inbox/");
+        "https://www.instagram.com/direct/inbox/", InstagramInFront);
 
     public string Id { get; }
     public string DisplayName { get; }
@@ -89,6 +96,7 @@ public sealed class ChatModule : IWidgetModule
                 return;
             }
 
+            if (_appInFront is not null && HasPending && _appInFront()) MarkRead();
             var update = _tracker.Apply(await _source.GetToastsAsync());
             if (update.Changed || _view.MessageList.ItemsSource is null) _view.Render(BuildViewModels());
             if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
@@ -114,6 +122,51 @@ public sealed class ChatModule : IWidgetModule
             AvatarStyle.Initial(m.Title),
             Palette[AvatarStyle.PaletteIndex(m.Title, Palette.Length)])).ToList();
     }
+
+    private void OnMessageClicked()
+    {
+        Launch();
+        if (_appInFront is not null) MarkRead();
+    }
+
+    private void MarkRead()
+    {
+        foreach (var m in _tracker.Messages.ToList())
+        {
+            try
+            {
+                _source.Remove(m.Id);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"{Id} remove toast", ex);
+            }
+        }
+    }
+
+    // Instagram has no window class of its own: an Instagram window of Chrome or Edge (the installed
+    // app or a tab) is recognised by its title.
+    private static bool InstagramInFront()
+    {
+        var hwnd = Native.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return false;
+        var title = new StringBuilder(256);
+        GetWindowText(hwnd, title, title.Capacity);
+        if (!title.ToString().Contains("Instagram", StringComparison.OrdinalIgnoreCase)) return false;
+        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName is "chrome" or "msedge";
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
 
     private void Launch()
     {

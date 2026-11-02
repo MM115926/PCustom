@@ -10,4 +10,7 @@ public interface INotificationSource
     Task<ListenerAccess> RequestAccessAsync();
     ListenerAccess GetAccess();
     Task<IReadOnlyList<RawToast>> GetToastsAsync();
+
+    /// <summary>Removes one toast from the Action Center.</summary>
+    void Remove(uint id);
 }
