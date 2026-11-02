@@ -20,6 +20,35 @@ public class ChatTrackerTests
         Assert.Equal(new[] { "B", "A" }, t.Messages.Select(m => m.Title));
     }
 
+    [Theory]
+    [InlineData("Tienes notificaciones no leídas.", true)]
+    [InlineData("You have unread notifications", true)]
+    [InlineData("Hola", false)]
+    [InlineData("Tienes 2 mensajes nuevos", true)]
+    [InlineData("Tienes un mensaje nuevo.", true)]
+    [InlineData("1 mensaje nuevo", true)]
+    [InlineData("You have 3 new messages", true)]
+    [InlineData("Nuevo mensaje", true)]
+    [InlineData("Tienes una solicitud de mensaje", true)]
+    [InlineData("ana_23: tienes mensajes nuevos?", false)]
+    [InlineData("hola, ¿quedamos?", false)]
+    public void Summary_notice_is_told_apart_from_a_message(string body, bool summary)
+    {
+        var t = new RawToast(1, "", new[] { "Instagram", body, "instagram.com" }, T0, "Instagram");
+        Assert.Equal(summary, ChatTracker.IsSummaryNotice(t));
+        Assert.Equal(!summary, ChatTracker.IsInstagramMessage(t));
+    }
+
+    [Fact]
+    public void Messages_group_by_chat_newest_first()
+    {
+        var t = new ChatTracker(ChatTracker.IsWhatsApp);
+        t.Apply(new[] { Toast(1, Wa, "Grupo", 1), Toast(2, Wa, "Ana", 2), Toast(3, Wa, "grupo", 3) });
+        var groups = ChatTracker.Group(t.Messages);
+        Assert.Equal(new[] { "grupo", "Ana" }, groups.Select(g => g.Title));
+        Assert.Equal(new uint[] { 3, 1 }, groups[0].Messages.Select(m => m.Id));
+    }
+
     [Fact]
     public void Dismissed_message_does_not_come_back_while_its_toast_remains()
     {

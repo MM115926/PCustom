@@ -23,27 +23,71 @@
         <ItemsControl x:Name="MessageList">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <Button Style="{StaticResource RowButton}" Click="OnMessageClick">
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" FontSize="11"
-                                    Content="&#xE711;" ToolTip="Quitar mensaje" VerticalAlignment="Center"
-                                    Margin="4,0,0,0" Click="OnDismissClick"/>
-                            <Border DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="13"
-                                    Background="{Binding AvatarBrush}" Margin="0,0,9,0" VerticalAlignment="Top">
-                                <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="11" FontWeight="SemiBold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel>
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}"
-                                               Style="{StaticResource SubtleText}" FontSize="10.5" Margin="6,0,0,0"/>
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                </DockPanel>
-                                <TextBlock Text="{Binding Body}" Style="{StaticResource SubtleText}"
-                                           TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </Button>
+                    <!-- One chat (a person or a group). Several messages show as a stack; hovering opens
+                         it into a list that the wheel scrolls. -->
+                    <Grid x:Name="Card" Background="Transparent" Margin="0,0,0,2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Border x:Name="StackEdge" Grid.Row="1" Height="4" Margin="14,-1,14,0" CornerRadius="0,0,5,5"
+                                Background="#22FFFFFF" Visibility="{Binding StackVisibility}"/>
+                        <Button Style="{StaticResource RowButton}" Click="OnMessageClick">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" FontSize="11"
+                                        Content="&#xE711;" ToolTip="{Binding DismissTip}" VerticalAlignment="Center"
+                                        Margin="4,0,0,0" Click="OnDismissGroupClick"/>
+                                <Border DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="13"
+                                        Background="{Binding AvatarBrush}" Margin="0,0,9,0" VerticalAlignment="Top">
+                                    <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="11" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}"
+                                                   Style="{StaticResource SubtleText}" FontSize="10.5" Margin="6,0,0,0"/>
+                                        <Border DockPanel.Dock="Right" Background="{Binding AvatarBrush}" CornerRadius="7"
+                                                Padding="5,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding StackVisibility}">
+                                            <TextBlock Text="{Binding Count}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="Preview" Text="{Binding Preview}" Style="{StaticResource SubtleText}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <ScrollViewer x:Name="Expanded" Grid.Row="1" MaxHeight="168" Margin="35,0,0,4"
+                                      VerticalScrollBarVisibility="Hidden" Visibility="Collapsed">
+                            <ItemsControl ItemsSource="{Binding Messages}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,3,0,3">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" FontSize="9"
+                                                    Content="&#xE711;" ToolTip="Quitar mensaje" VerticalAlignment="Top"
+                                                    Margin="4,0,0,0" Opacity="0.6" Click="OnDismissClick"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" FontSize="10"
+                                                       Style="{StaticResource SubtleText}" Margin="6,1,0,0" VerticalAlignment="Top"/>
+                                            <TextBlock Text="{Binding Body}" Foreground="{StaticResource TextPrimary}"
+                                                       FontSize="11.5" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True"/>
+                                <Condition Binding="{Binding IsStack}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Expanded" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="StackEdge" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Preview" Property="Visibility" Value="Collapsed"/>
+                        </MultiDataTrigger>
+                    </DataTemplate.Triggers>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
