@@ -54,7 +54,7 @@ public sealed class ChatModule : IWidgetModule
         "whatsapp", "WhatsApp", WhatsAppGreen, source, ChatTracker.IsWhatsApp,
         new ChatView("WhatsApp", Frozen(WhatsAppGreen),
             "¿No llegan nunca? Revisa los avisos de WhatsApp", "ms-settings:notifications"),
-        @"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App");
+        @"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", WhatsAppInFront);
 
     // No desktop app: opening the inbox URL lands in Chrome, or in Instagram installed from Chrome.
     public static ChatModule Instagram(INotificationSource source) => new(
@@ -108,7 +108,11 @@ public sealed class ChatModule : IWidgetModule
                 return;
             }
 
-            if (_appInFront is not null && HasPending && _appInFront()) MarkRead();
+            if (_appInFront is not null && HasPending && _appInFront())
+            {
+                MarkRead();
+                hadPending = HasPending;
+            }
             var update = _tracker.Apply(await _source.GetToastsAsync());
             if (update.Changed || _view.MessageList.ItemsSource is null) _view.Render(BuildViewModels());
             if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
@@ -140,9 +144,14 @@ public sealed class ChatModule : IWidgetModule
         if (_appInFront is not null) MarkRead();
     }
 
+    // The chat app is open in front: what it shows counts as read.
     private void MarkRead()
     {
+        var hadPending = HasPending;
         foreach (var m in _tracker.Messages.ToList()) RemoveToast(m.Id);
+        if (!_tracker.DismissAll()) return;
+        _view.Render(BuildViewModels());
+        if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnMessagesDismissed(IReadOnlyList<uint> ids)
@@ -171,6 +180,24 @@ public sealed class ChatModule : IWidgetModule
         }
     }
 
+    private static bool WhatsAppInFront() => ForegroundProcess() is "WhatsApp.Root" or "WhatsApp";
+
+    private static string? ForegroundProcess()
+    {
+        var hwnd = Native.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return null;
+        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     // Instagram has no window class of its own: an Instagram window of Chrome or Edge (the installed
     // app or a tab) is recognised by its title.
     private static bool InstagramInFront()
@@ -179,17 +206,8 @@ public sealed class ChatModule : IWidgetModule
         if (hwnd == IntPtr.Zero) return false;
         var title = new StringBuilder(256);
         GetWindowText(hwnd, title, title.Capacity);
-        if (!title.ToString().Contains("Instagram", StringComparison.OrdinalIgnoreCase)) return false;
-        Native.GetWindowThreadProcessId(hwnd, out var pid);
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            return p.ProcessName is "chrome" or "msedge";
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+        return title.ToString().Contains("Instagram", StringComparison.OrdinalIgnoreCase)
+               && ForegroundProcess() is "chrome" or "msedge";
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
