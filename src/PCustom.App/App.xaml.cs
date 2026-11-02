@@ -15,6 +15,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Helper modes run before the single-instance check: they must work while PCustom runs.
+        if (e.Args.Length > 0 && e.Args[0] == "--restore-taskbar")
+        {
+            Log.Info("rescue: --restore-taskbar");
+            TaskbarRecovery.RunRescue();
+            Shutdown();
+            return;
+        }
+
         _singleInstance = new Mutex(true, "PCustom.SingleInstance", out var isFirst);
         if (!isFirst)
         {
@@ -30,6 +39,18 @@ public partial class App : Application
             Log.Error("unhandled", args.Exception);
             args.Handled = true;
         };
+
+        // The process is going down: show the native taskbar now without blocking; the watchdog or
+        // the next start completes the restore from the guard file.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Log.Error("fatal", args.ExceptionObject as Exception ?? new InvalidOperationException("non-exception throw"));
+            TaskbarRecovery.EmergencyShow();
+        };
+
+        // A previous run that died with the native taskbar hidden left a guard behind.
+        if (TaskbarRecovery.RestoreFromGuards(broadcastTaskbarCreated: true, force: false))
+            Log.Info("startup: restored the native taskbar left hidden by a previous run");
 
         var store = new SettingsStore(SettingsStore.DefaultPath);
         var settings = store.Load();
