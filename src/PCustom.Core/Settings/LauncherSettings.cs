@@ -1,0 +1,48 @@
+namespace PCustom.Core.Settings;
+
+/// <summary>An app opened recently; <see cref="Target"/> follows <see cref="PinnedApp"/> (AppUserModelID or .exe path).</summary>
+public sealed class RecentApp
+{
+    public PinKind Kind { get; set; }
+    public string Target { get; set; } = "";
+    public string Name { get; set; } = "";
+    public DateTimeOffset LastUsed { get; set; }
+    public bool Pinned { get; set; }
+}
+
+/// <summary>The floating launcher square: placement, size, pins and the recent-apps history.</summary>
+public sealed class LauncherSettings
+{
+    public const double MinSize = 10;
+    public const double MaxSize = 40;
+    public const double DefaultSize = 14;
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Windows device name of the monitor holding the square; null means the primary.</summary>
+    public string? Monitor { get; set; }
+
+    /// <summary>Center of the square as fractions (0..1) of the monitor's work area.</summary>
+    public double X { get; set; } = 0.99;
+
+    public double Y { get; set; } = 0.6;
+
+    /// <summary>Side of the square, in DIP.</summary>
+    public double Size { get; set; } = DefaultSize;
+
+    /// <summary>Claude Code session ids kept at the top of the list.</summary>
+    public List<string> PinnedSessions { get; set; } = new();
+
+    public List<RecentApp> RecentApps { get; set; } = new();
+
+    /// <summary>Repairs hand-edited or corrupt values in place.</summary>
+    public void Normalize()
+    {
+        X = double.IsFinite(X) ? Math.Clamp(X, 0, 1) : 0.99;
+        Y = double.IsFinite(Y) ? Math.Clamp(Y, 0, 1) : 0.6;
+        Size = double.IsFinite(Size) ? Math.Clamp(Size, MinSize, MaxSize) : DefaultSize;
+        PinnedSessions ??= new();
+        RecentApps ??= new();
+        RecentApps.RemoveAll(a => a is null || string.IsNullOrWhiteSpace(a.Target));
+    }
+}

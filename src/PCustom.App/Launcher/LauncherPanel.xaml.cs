@@ -1,0 +1,355 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using ManagedShell.ShellFolders;
+using PCustom.App.Diagnostics;
+using PCustom.App.Dock;
+using PCustom.App.Interop;
+using PCustom.Core.Launcher;
+using PCustom.Core.Settings;
+using PCustom.Core.Shell;
+
+namespace PCustom.App.Launcher;
+
+internal sealed record SessionVm(ClaudeSession Session, string Title, string Detail, Visibility OpenDot, string Tip,
+    double RowOpacity, string PinGlyph, string PinTip, bool IsOpen);
+
+internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip);
+
+/// <summary>
+/// The launcher's menu: a card of categories next to the square; hovering one unfolds its list
+/// (Claude Code sessions or recent apps) in a second card on the far side.
+/// </summary>
+public partial class LauncherPanel : Window
+{
+    private const string PinGlyph = "";
+    private const string UnpinGlyph = "";
+    private const int AppCount = 8;
+    private const double GapDip = 6;
+    private const double SlideDip = 10;
+    private static readonly Duration InDuration = TimeSpan.FromMilliseconds(140);
+    private static readonly Duration OutDuration = TimeSpan.FromMilliseconds(90);
+    private static readonly Brush SelectedFill = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+
+    private readonly LauncherSettings _settings;
+    private readonly AppHistory _history;
+    private readonly Action _save;
+    private readonly Func<Native.POINT, bool> _isOverSquare;
+    private readonly DispatcherTimer _clickWatch = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly Dictionary<string, ShellItem> _icons = new(StringComparer.OrdinalIgnoreCase);
+    private IntPtr _hwnd;
+    private PixelRect _square;
+    private bool _openLeft;
+    private bool _shown;
+    private bool _anyButtonWasDown;
+    private Button? _category;
+    private int _loadVersion;
+
+    internal LauncherPanel(LauncherSettings settings, AppHistory history, Action save, Func<Native.POINT, bool> isOverSquare)
+    {
+        InitializeComponent();
+        _settings = settings;
+        _history = history;
+        _save = save;
+        _isOverSquare = isOverSquare;
+        ClaudeRow.MouseEnter += (_, _) => ShowCategory(ClaudeRow);
+        AppsRow.MouseEnter += (_, _) => ShowCategory(AppsRow);
+        _clickWatch.Tick += (_, _) => WatchOutsideClick();
+        _history.Changed += () =>
+        {
+            if (_shown && _category == AppsRow) RenderApps();
+        };
+        SizeChanged += (_, _) =>
+        {
+            if (_shown) Reposition();
+        };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwnd = new WindowInteropHelper(this).Handle;
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
+            (IntPtr)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+        HwndSource.FromHwnd(_hwnd)!.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
+        {
+            if (msg != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
+            handled = true;
+            return (IntPtr)Native.MA_NOACTIVATE;
+        });
+    }
+
+    public void Toggle(PixelRect square)
+    {
+        if (_shown) HideMenu();
+        else ShowAt(square);
+    }
+
+    private void ShowAt(PixelRect square)
+    {
+        _square = square;
+        _shown = true;
+        var monitor = MonitorOf(square);
+        var middle = (monitor.WorkArea.Left + monitor.WorkArea.Right) / 2;
+        // Opens toward the middle of the screen: categories next to the square, the list beyond.
+        _openLeft = (square.Left + square.Right) / 2 > middle;
+        Grid.SetColumn(MainCard, _openLeft ? 2 : 0);
+        Grid.SetColumn(SubCard, _openLeft ? 0 : 2);
+        SubCard.Visibility = Visibility.Hidden;
+        SetCategory(null);
+
+        Root.BeginAnimation(OpacityProperty, null);
+        Root.Opacity = 0;
+        if (!IsVisible) Show();
+        Reposition();
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(1, InDuration) { EasingFunction = ease });
+        Slide.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(_openLeft ? SlideDip : -SlideDip, 0, InDuration) { EasingFunction = ease });
+        _anyButtonWasDown = true;
+        _clickWatch.Start();
+    }
+
+    public void HideMenu()
+    {
+        if (!_shown) return;
+        _shown = false;
+        _clickWatch.Stop();
+        var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+        fade.Completed += (_, _) =>
+        {
+            if (!_shown) Hide();
+        };
+        Root.BeginAnimation(OpacityProperty, fade);
+    }
+
+    // Next to the square on the open side, top-aligned with it; kept inside the work area as the
+    // list grows. The window's transparent margin may hang off screen.
+    private void Reposition()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var monitor = MonitorOf(_square);
+        var scale = monitor.Scale;
+        var wa = monitor.WorkArea;
+        Native.GetWindowRect(_hwnd, out var r);
+        var w = r.Right - r.Left;
+        var h = r.Bottom - r.Top;
+        var margin = (int)Math.Round(Root.Margin.Left * scale);
+        var gap = (int)Math.Round(GapDip * scale);
+        var left = _openLeft ? _square.Left - gap + margin - w : _square.Right + gap - margin;
+        var top = _square.Top - margin;
+        top = Math.Min(top, wa.Bottom + margin - h);
+        top = Math.Max(top, wa.Top - margin);
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, left, top, 0, 0,
+            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | 0x0001 /* SWP_NOSIZE */);
+    }
+
+    private static MonitorArea MonitorOf(PixelRect r)
+    {
+        var monitors = Monitors.Enumerate();
+        var cx = (r.Left + r.Right) / 2;
+        var cy = (r.Top + r.Bottom) / 2;
+        return monitors.FirstOrDefault(m => cx >= m.WorkArea.Left && cx < m.WorkArea.Right
+                                            && cy >= m.WorkArea.Top && cy < m.WorkArea.Bottom)
+            ?? monitors.FirstOrDefault(m => m.IsPrimary)
+            ?? new MonitorArea("", true, new PixelRect(0, 0, 1920, 1080), 1.0);
+    }
+
+    // The window never takes focus, so it cannot learn of clicks elsewhere: a press of any button
+    // outside the cards and the square closes it (the square's own click toggles it).
+    private void WatchOutsideClick()
+    {
+        var down = IsDown(TaskbarNative.VK_LBUTTON) || IsDown(TaskbarNative.VK_RBUTTON) || IsDown(TaskbarNative.VK_MBUTTON);
+        var pressed = down && !_anyButtonWasDown;
+        _anyButtonWasDown = down;
+        if (!pressed) return;
+        Native.GetCursorPos(out var p);
+        if (IsOver(MainCard, p) || (SubCard.Visibility == Visibility.Visible && IsOver(SubCard, p)) || _isOverSquare(p))
+            return;
+        HideMenu();
+    }
+
+    private static bool IsDown(int vk) => (TaskbarNative.GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    private static bool IsOver(FrameworkElement e, Native.POINT p)
+    {
+        if (!e.IsVisible) return false;
+        var tl = e.PointToScreen(new Point(0, 0));
+        var br = e.PointToScreen(new Point(e.ActualWidth, e.ActualHeight));
+        return p.X >= tl.X && p.X < br.X && p.Y >= tl.Y && p.Y < br.Y;
+    }
+
+    // ---- Categories ----
+
+    private void OnCategoryClick(object sender, RoutedEventArgs e) => ShowCategory((Button)sender);
+
+    private void ShowCategory(Button row)
+    {
+        if (!_shown || _category == row) return;
+        SetCategory(row);
+        var claude = row == ClaudeRow;
+        SubHeader.Text = claude ? "Sesiones de Claude" : "Apps recientes";
+        SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
+        AppsPanel.Visibility = claude ? Visibility.Collapsed : Visibility.Visible;
+        if (claude) LoadSessions();
+        else RenderApps();
+
+        SubCard.Visibility = Visibility.Visible;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        SubCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, InDuration) { EasingFunction = ease });
+        SubSlide.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(_openLeft ? SlideDip : -SlideDip, 0, InDuration) { EasingFunction = ease });
+    }
+
+    private void SetCategory(Button? row)
+    {
+        _category = row;
+        ClaudeRow.Background = row == ClaudeRow ? SelectedFill : Brushes.Transparent;
+        AppsRow.Background = row == AppsRow ? SelectedFill : Brushes.Transparent;
+    }
+
+    // ---- Claude Code sessions ----
+
+    // Transcripts can be megabytes long: read off the UI thread; a newer load wins.
+    private async void LoadSessions()
+    {
+        var version = ++_loadVersion;
+        var keep = _settings.PinnedSessions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var (sessions, running) = await Task.Run(() =>
+                (ClaudeLauncher.Recent(ClaudeLauncher.SessionCount, keep), ClaudeLauncher.Running()));
+            if (version != _loadVersion) return;
+            RenderSessions(sessions, running);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("launcher: claude sessions", ex);
+            if (version == _loadVersion) RenderSessions(new List<ClaudeSession>(), new HashSet<string>());
+        }
+    }
+
+    private void RenderSessions(List<ClaudeSession> sessions, HashSet<string> running)
+    {
+        var now = DateTimeOffset.Now;
+        var pinned = _settings.PinnedSessions;
+        var items = sessions
+            .OrderByDescending(s => pinned.Contains(s.Id, StringComparer.OrdinalIgnoreCase))
+            .ThenByDescending(s => s.LastActive)
+            .Select(s =>
+            {
+                var open = running.Contains(s.Id);
+                var isPinned = pinned.Contains(s.Id, StringComparer.OrdinalIgnoreCase);
+                var project = System.IO.Path.GetFileName(s.Cwd.TrimEnd('\\'));
+                var detail = $"{project} · {RelativeTime.Format(s.LastActive, now)}" + (open ? " · abierta" : "");
+                return new SessionVm(s, s.Title, detail, open ? Visibility.Visible : Visibility.Collapsed,
+                    open ? "Ya está abierta en otra pestaña" : $"Continuar en Terminal\n{s.Cwd}",
+                    open ? 0.6 : 1, isPinned ? UnpinGlyph : PinGlyph, isPinned ? "Desfijar" : "Fijar arriba", open);
+            })
+            .ToList();
+        SessionList.ItemsSource = items;
+        SessionsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnSessionClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SessionVm vm) return;
+        // Two Claude Code processes on one session overwrite each other's transcript.
+        if (vm.IsOpen) return;
+        ClaudeLauncher.Resume(vm.Session);
+        HideMenu();
+    }
+
+    private void OnNewSessionClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not SessionVm vm) return;
+        ClaudeLauncher.NewSession(vm.Session.Cwd);
+        HideMenu();
+    }
+
+    private void OnPinSessionClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not SessionVm vm) return;
+        var pins = _settings.PinnedSessions;
+        if (pins.RemoveAll(id => string.Equals(id, vm.Session.Id, StringComparison.OrdinalIgnoreCase)) == 0)
+            pins.Add(vm.Session.Id);
+        _save();
+        LoadSessions();
+    }
+
+    // ---- Recent apps ----
+
+    private void RenderApps()
+    {
+        var now = DateTimeOffset.Now;
+        var items = RecentAppList.Visible(_settings.RecentApps, AppCount)
+            .Select(a => new AppVm(a, a.Name, a.Pinned ? "Fijada" : RelativeTime.Format(a.LastUsed, now), IconFor(a),
+                a.Pinned ? UnpinGlyph : PinGlyph, a.Pinned ? "Desfijar" : "Fijar arriba"))
+            .ToList();
+        AppList.ItemsSource = items;
+        AppsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = _settings.RecentApps.Any(a => !a.Pinned) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Icons load asynchronously inside ManagedShell; one shell item per app for the process lifetime.
+    private ShellItem IconFor(RecentApp app)
+    {
+        var path = app.Kind == PinKind.AppId ? @"shell:AppsFolder\" + app.Target : app.Target;
+        if (!_icons.TryGetValue(path, out var item))
+        {
+            item = new ShellItem(path);
+            _icons[path] = item;
+        }
+        return item;
+    }
+
+    private void OnAppClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AppVm vm) return;
+        PinCatalog.Launch(new PinnedApp(vm.App.Kind, vm.App.Target));
+        HideMenu();
+    }
+
+    private void OnPinAppClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not AppVm vm) return;
+        vm.App.Pinned = !vm.App.Pinned;
+        _history.MarkDirty();
+    }
+
+    private void OnRemoveAppClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not AppVm vm) return;
+        _settings.RecentApps.Remove(vm.App);
+        _history.MarkDirty();
+    }
+
+    private void OnClearHistoryClick(object sender, RoutedEventArgs e)
+    {
+        RecentAppList.ClearHistory(_settings.RecentApps);
+        _history.MarkDirty();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _clickWatch.Stop();
+        foreach (var item in _icons.Values) item.Dispose();
+        _icons.Clear();
+        base.OnClosed(e);
+    }
+
+    private static Brush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+}
