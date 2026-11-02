@@ -68,6 +68,31 @@ public class ClaudeUsageTests
     }
 
     [Fact]
+    public void Record_keeps_sessions_whose_transcripts_are_gone_and_transcripts_win()
+    {
+        var now = new DateTimeOffset(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
+        var today = DateOnly.FromDateTime(now.ToLocalTime().DateTime);
+        var tally = new UsageTally();
+        tally.Restore(new[]
+        {
+            new SessionUsage("old", "Kronos", new Dictionary<DateOnly, long> { [today.AddDays(-90)] = 5000 }),
+            new SessionUsage("s1", "PCustom", new Dictionary<DateOnly, long> { [today] = 10 }),
+        });
+        tally.Add("dir", "s1", new UsageEntry("m1", now, 300));
+
+        var s = tally.Summarize(now);
+        Assert.Equal(new UsagePeriod(300, 1), s.Today);
+        Assert.Equal(new UsagePeriod(5300, 2), s.Total);
+
+        var json = UsageLedger.Serialize(tally.Export(_ => "PCustom"));
+        var back = UsageLedger.Parse(json);
+        Assert.Equal(2, back.Count);
+        Assert.Equal(300, back.Single(x => x.Session == "s1").Days[today]);
+        Assert.Equal("PCustom", back.Single(x => x.Session == "s1").Project);
+        Assert.Empty(UsageLedger.Parse("not json"));
+    }
+
+    [Fact]
     public void Tokens_format_short()
     {
         var es = CultureInfo.GetCultureInfo("es-ES");

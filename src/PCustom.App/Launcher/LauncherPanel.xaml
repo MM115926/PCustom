@@ -252,14 +252,18 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <DockPanel Margin="0,2,10,2" ToolTip="{Binding Detail}" Background="Transparent">
-                                                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
-                                                         Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="10.5"
-                                                           Style="{StaticResource SubtleText}" Margin="4,0,0,0"/>
-                                                <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis"
-                                                           Foreground="{StaticResource TextPrimary}"/>
-                                            </DockPanel>
+                                            <!-- Hovering a project lights its slice and names it in the middle of the donut. -->
+                                            <Border CornerRadius="5" Padding="4,2" Margin="0,0,6,0" Background="Transparent"
+                                                    MouseEnter="OnLegendEnter" MouseLeave="OnLegendLeave">
+                                                <DockPanel>
+                                                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
+                                                             Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="10.5"
+                                                               Style="{StaticResource SubtleText}" Margin="4,0,0,0"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{StaticResource TextPrimary}"/>
+                                                </DockPanel>
+                                            </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
