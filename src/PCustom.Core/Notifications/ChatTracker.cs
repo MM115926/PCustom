@@ -1,0 +1,70 @@
+namespace PCustom.Core.Notifications;
+
+public sealed record TrackerUpdate(bool Changed, int NewMessages);
+
+/// <summary>Follows the Action Center toasts of one chat app (picked by <see cref="Matches"/>).</summary>
+public sealed class ChatTracker
+{
+    public const string WhatsAppFamilyPrefix = "5319275A.WhatsAppDesktop";
+    public const string InstagramSite = "instagram.com";
+
+    private readonly Func<RawToast, bool> _matches;
+    private HashSet<uint>? _known;
+    private readonly List<ToastMessage> _messages = new();
+
+    public ChatTracker(Func<RawToast, bool> matches) => _matches = matches;
+
+    public static bool IsWhatsApp(RawToast t) =>
+        t.AppFamilyName.StartsWith(WhatsAppFamilyPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Instagram has no desktop app: its toasts come from Chrome, either from a tab (sender "Google
+    /// Chrome", the site in the attribution text) or from Instagram installed as an app (sender
+    /// "Instagram").
+    /// </summary>
+    public static bool IsInstagram(RawToast t) =>
+        t.AppDisplayName.Contains("Instagram", StringComparison.OrdinalIgnoreCase)
+        || t.Texts.Any(x => x.Contains(InstagramSite, StringComparison.OrdinalIgnoreCase));
+
+    public IReadOnlyList<ToastMessage> Messages => _messages;
+
+    /// <summary>Forgets every toast, so the next <see cref="Apply"/> is a first run (no new count).</summary>
+    public void Reset()
+    {
+        _known = null;
+        _messages.Clear();
+    }
+
+    public TrackerUpdate Apply(IReadOnlyList<RawToast> toasts)
+    {
+        var mine = toasts
+            .Where(_matches)
+            .DistinctBy(t => t.Id)
+            .ToList();
+        var ids = mine.Select(t => t.Id).ToList();
+        var firstRun = _known is null;
+        var diff = NotificationDiff.Compute(_known ?? new HashSet<uint>(), ids);
+        _known = ids.ToHashSet();
+
+        var removed = diff.Removed.ToHashSet();
+        _messages.RemoveAll(m => removed.Contains(m.Id));
+
+        var added = diff.Added.ToHashSet();
+        var inserted = 0;
+        foreach (var t in mine.Where(t => added.Contains(t.Id)).OrderBy(t => t.Time))
+        {
+            var msg = ToastReader.Read(t.Id, t.Texts.Where(x => !IsSiteLine(x)).ToList(), t.Time);
+            if (msg is null) continue;
+            _messages.Insert(0, msg);
+            inserted++;
+        }
+
+        var changed = diff.Added.Count > 0 || diff.Removed.Count > 0;
+        return new TrackerUpdate(changed, firstRun ? 0 : inserted);
+    }
+
+    // Browser toasts carry the site as their last text; it is not part of the message.
+    private static bool IsSiteLine(string text) =>
+        string.Equals(text.Trim(), InstagramSite, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(text.Trim(), "www." + InstagramSite, StringComparison.OrdinalIgnoreCase);
+}

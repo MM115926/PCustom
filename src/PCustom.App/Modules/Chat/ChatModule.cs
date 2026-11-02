@@ -6,12 +6,11 @@ using PCustom.App.Diagnostics;
 using PCustom.Core.Notifications;
 using PCustom.Core.Presentation;
 
-namespace PCustom.App.Modules.WhatsApp;
+namespace PCustom.App.Modules.Chat;
 
-public sealed class WhatsAppModule : IWidgetModule
+/// <summary>A chat app's pending messages, read from its Action Center toasts.</summary>
+public sealed class ChatModule : IWidgetModule
 {
-    private const string WhatsAppAumid = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
-
     private static readonly Brush[] Palette =
     {
         Frozen(0x7C, 0x4D, 0xFF), Frozen(0xEF, 0x6C, 0x00), Frozen(0x00, 0x89, 0x7B),
@@ -19,21 +18,41 @@ public sealed class WhatsAppModule : IWidgetModule
     };
 
     private readonly INotificationSource _source;
-    private readonly WhatsAppTracker _tracker = new();
-    private readonly WhatsAppView _view = new();
+    private readonly ChatTracker _tracker;
+    private readonly ChatView _view;
+    private readonly string _launchTarget;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _polling;
     private bool _accessRequested;
 
-    public WhatsAppModule(INotificationSource source)
+    private ChatModule(string id, string name, INotificationSource source, Func<RawToast, bool> matches,
+        ChatView view, string launchTarget)
     {
+        Id = id;
+        DisplayName = name;
         _source = source;
-        _view.MessageClicked += (_, _) => LaunchWhatsApp();
+        _tracker = new ChatTracker(matches);
+        _view = view;
+        _launchTarget = launchTarget;
+        _view.MessageClicked += (_, _) => Launch();
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
-    public string Id => "whatsapp";
-    public string DisplayName => "WhatsApp";
+    public static ChatModule WhatsApp(INotificationSource source) => new(
+        "whatsapp", "WhatsApp", source, ChatTracker.IsWhatsApp,
+        new ChatView("WhatsApp", (Brush)Application.Current.FindResource("Accent"),
+            "¿No llegan nunca? Revisa los avisos de WhatsApp", "ms-settings:notifications"),
+        @"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App");
+
+    // No desktop app: opening the inbox URL lands in Chrome, or in Instagram installed from Chrome.
+    public static ChatModule Instagram(INotificationSource source) => new(
+        "instagram", "Instagram", source, ChatTracker.IsInstagram,
+        new ChatView("Instagram", Frozen(0xE1, 0x30, 0x6C),
+            "¿No llegan nunca? Permite los avisos de Instagram en Chrome y en Windows", "ms-settings:notifications"),
+        "https://www.instagram.com/direct/inbox/");
+
+    public string Id { get; }
+    public string DisplayName { get; }
     public FrameworkElement View => _view;
     public bool HasPending => _tracker.Messages.Count > 0;
     public event EventHandler? PendingChanged;
@@ -72,7 +91,7 @@ public sealed class WhatsAppModule : IWidgetModule
         }
         catch (Exception ex)
         {
-            Log.Error("whatsapp poll", ex);
+            Log.Error($"{Id} poll", ex);
         }
         finally
         {
@@ -91,15 +110,18 @@ public sealed class WhatsAppModule : IWidgetModule
             Palette[AvatarStyle.PaletteIndex(m.Title, Palette.Length)])).ToList();
     }
 
-    private static void LaunchWhatsApp()
+    private void Launch()
     {
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{WhatsAppAumid}") { UseShellExecute = true });
+            if (_launchTarget.StartsWith("shell:", StringComparison.Ordinal))
+                Process.Start(new ProcessStartInfo("explorer.exe", _launchTarget) { UseShellExecute = true });
+            else
+                Process.Start(new ProcessStartInfo(_launchTarget) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            Log.Error("launch whatsapp", ex);
+            Log.Error($"launch {Id}", ex);
         }
     }
 

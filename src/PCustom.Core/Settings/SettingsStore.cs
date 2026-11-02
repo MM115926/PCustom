@@ -42,6 +42,8 @@ public sealed class SettingsStore
                 s.Offset = double.IsFinite(s.Offset) ? Math.Clamp(s.Offset, 0, 1) : AppSettings.DefaultOffset;
                 // An explicit null (hand-edited file) means "no dock settings": defaults, dock off.
                 s.Dock ??= new DockSettings();
+                s.Launcher ??= new LauncherSettings();
+                s.Launcher.Normalize();
                 return s;
             }
         }

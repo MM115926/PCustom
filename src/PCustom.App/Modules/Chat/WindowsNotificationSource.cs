@@ -1,12 +1,15 @@
+using PCustom.App.Diagnostics;
 using PCustom.Core.Notifications;
 using Windows.UI.Notifications;
 using Windows.UI.Notifications.Management;
 
-namespace PCustom.App.Modules.WhatsApp;
+namespace PCustom.App.Modules.Chat;
 
 public sealed class WindowsNotificationSource : INotificationSource
 {
     private readonly UserNotificationListener _listener = UserNotificationListener.Current;
+    // Senders already written to the log; only their names are logged, never the toast text.
+    private readonly HashSet<string> _seenSenders = new();
 
     public async Task<ListenerAccess> RequestAccessAsync() => Map(await _listener.RequestAccessAsync());
 
@@ -18,21 +21,28 @@ public sealed class WindowsNotificationSource : INotificationSource
         var result = new List<RawToast>(list.Count);
         foreach (var n in list)
         {
-            string family;
-            try
-            {
-                family = n.AppInfo?.PackageFamilyName ?? "";
-            }
-            catch (Exception)
-            {
-                // AppInfo throws for some unpackaged senders; they are never WhatsApp, so skip the id.
-                family = "";
-            }
+            // AppInfo throws for some unpackaged senders (browsers among them); each part is read
+            // on its own so a failing family name does not lose the display name.
+            var family = Try(() => n.AppInfo?.PackageFamilyName);
+            var name = Try(() => n.AppInfo?.DisplayInfo?.DisplayName);
             var binding = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric);
             var texts = binding?.GetTextElements().Select(t => t.Text ?? "").ToList() ?? new List<string>();
-            result.Add(new RawToast(n.Id, family, texts, n.CreationTime));
+            if (_seenSenders.Add($"{family}|{name}")) Log.Info($"toast sender: family='{family}' name='{name}'");
+            result.Add(new RawToast(n.Id, family, texts, n.CreationTime, name));
         }
         return result;
+    }
+
+    private static string Try(Func<string?> read)
+    {
+        try
+        {
+            return read() ?? "";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 
     private static ListenerAccess Map(UserNotificationListenerAccessStatus s) => s switch

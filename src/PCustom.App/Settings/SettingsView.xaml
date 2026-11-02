@@ -21,6 +21,12 @@
         <CheckBox x:Name="WinKeyToggle" Style="{StaticResource Switch}" Content="Tecla Windows muestra la barra"
                   Click="OnChanged" Margin="0,6,0,0"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
+        <TextBlock Text="Accesos" Style="{StaticResource ModuleHeader}" Margin="0,0,0,4"/>
+        <CheckBox x:Name="LauncherToggle" Style="{StaticResource Switch}" Content="Cuadrito de accesos"
+                  Click="OnChanged"/>
+        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Sesiones de Claude Code y apps recientes. Arrástralo para moverlo; la rueda cambia su tamaño."/>
+        <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
                 HorizontalAlignment="Left"/>
     </StackPanel>
