@@ -10,6 +10,20 @@
                        Foreground="{StaticResource TextSubtle}" VerticalAlignment="Center" Margin="7,1,0,0"/>
         </StackPanel>
         <StackPanel x:Name="Body">
+            <!-- Plan limit nearly used up: orange from 80 %, red from 95 %. -->
+            <Border x:Name="LimitBanner" Visibility="Collapsed" CornerRadius="6" Padding="9,6,4,6" Margin="0,2,0,6"
+                    BorderThickness="3,0,0,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" FontSize="11"
+                            Content="&#xE711;" ToolTip="Ya lo he visto" VerticalAlignment="Center"
+                            Click="OnLimitDismissClick"/>
+                    <StackPanel>
+                        <TextBlock x:Name="LimitTitle" FontWeight="SemiBold" FontSize="12"
+                                   Foreground="{StaticResource TextPrimary}"/>
+                        <TextBlock x:Name="LimitDetail" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <TextBlock x:Name="EmptyText" Style="{StaticResource SubtleText}" Margin="0,4" TextWrapping="Wrap"
                        Text="Ninguna sesión esperando."/>
