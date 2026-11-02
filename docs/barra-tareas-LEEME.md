@@ -2,10 +2,14 @@
 
 ## Estado actual
 
-La barra está **desactivada**. En las pruebas de fallo (Task 17) falló el simulacro "ventana cerrada
-desde fuera": `taskkill /PID <pid>` (sin `/F`) cerró la ventana `Shell_TrayWnd` que crea ManagedShell
-dentro de PCustom, no la ventana del dock, así que PCustom no restauró la barra de Windows y siguió
-oculta hasta ejecutar el script de rescate. Hay que corregirlo antes de activarla.
+Los simulacros de fallo (Task 17) **pasan todos** desde el 2 de noviembre de 2026, incluido el que
+fallaba: `taskkill /PID <pid>` (sin `/F`) cerraba solo la ventana `Shell_TrayWnd` de ManagedShell y la
+barra de Windows seguía oculta. Ahora, si cualquiera de las ventanas de PCustom (la bandeja, el dock o
+el widget) se cierra desde fuera, PCustom devuelve la barra de Windows y se cierra de forma ordenada.
+
+La barra propia está ahora **desactivada**: se activó para ti (Task 18) y a los pocos segundos se
+desactivó desde Ajustes en este PC. Si fuiste tú y quieres usarla, actívala con el interruptor de
+abajo; la barra de Windows se oculta en ese momento.
 
 ## Cómo activarla o desactivarla
 
