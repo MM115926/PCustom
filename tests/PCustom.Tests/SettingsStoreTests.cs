@@ -93,4 +93,78 @@ public class SettingsStoreTests : IDisposable
         var s = new SettingsStore(Path.Combine(blocker, "settings.json")).Load();
         Assert.Equal(EdgeSide.Right, s.Edge);
     }
+
+    [Fact]
+    public void Defaults_place_the_strip_on_the_primary_monitor_at_035()
+    {
+        var s = new AppSettings();
+        Assert.Null(s.Monitor);
+        Assert.Equal(0.35, s.Offset);
+    }
+
+    [Fact]
+    public void Round_trip_preserves_placement()
+    {
+        var store = new SettingsStore(PathJson);
+        var s = store.Load();
+        s.Edge = EdgeSide.Top;
+        s.Monitor = @"\\.\DISPLAY2";
+        s.Offset = 0.8;
+        store.Save(s);
+
+        var loaded = new SettingsStore(PathJson).Load();
+        Assert.Equal(EdgeSide.Top, loaded.Edge);
+        Assert.Equal(@"\\.\DISPLAY2", loaded.Monitor);
+        Assert.Equal(0.8, loaded.Offset);
+        Assert.Contains("\"Top\"", File.ReadAllText(PathJson));
+    }
+
+    [Theory]
+    [InlineData("Top", EdgeSide.Top)]
+    [InlineData("Bottom", EdgeSide.Bottom)]
+    public void New_edge_names_load(string name, EdgeSide expected)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(PathJson, $"{{ \"Edge\": \"{name}\", \"Modules\": {{ \"whatsapp\": true }} }}");
+        Assert.Equal(expected, new SettingsStore(PathJson).Load().Edge);
+    }
+
+    [Fact]
+    public void Old_file_without_placement_loads_with_defaults_and_keeps_its_values()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(PathJson, "{ \"Edge\": \"Left\", \"LaunchAtStartup\": false, \"Modules\": { \"whatsapp\": true } }");
+        var s = new SettingsStore(PathJson).Load();
+        Assert.Equal(EdgeSide.Left, s.Edge);
+        Assert.False(s.LaunchAtStartup);
+        Assert.Null(s.Monitor);
+        Assert.Equal(0.35, s.Offset);
+    }
+
+    [Theory]
+    [InlineData("1.7", 1.0)]
+    [InlineData("-0.2", 0.0)]
+    [InlineData("0.5", 0.5)]
+    [InlineData("\"NaN\"", 0.35)]
+    [InlineData("\"Infinity\"", 0.35)]
+    [InlineData("\"-Infinity\"", 0.35)]
+    public void Offset_is_sanitized_on_load_without_losing_other_values(string raw, double expected)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(PathJson,
+            $"{{ \"Edge\": \"Bottom\", \"Monitor\": \"X\", \"Offset\": {raw}, \"LaunchAtStartup\": false, \"Modules\": {{ \"whatsapp\": true }} }}");
+        var s = new SettingsStore(PathJson).Load();
+        Assert.Equal(expected, s.Offset);
+        Assert.Equal(EdgeSide.Bottom, s.Edge);
+        Assert.Equal("X", s.Monitor);
+        Assert.False(s.LaunchAtStartup);
+    }
+
+    [Fact]
+    public void Saving_a_non_finite_offset_does_not_throw()
+    {
+        var store = new SettingsStore(PathJson);
+        store.Save(new AppSettings { Offset = double.NaN });
+        Assert.Equal(0.35, store.Load().Offset);
+    }
 }
