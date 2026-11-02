@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Runtime.InteropServices;
 using PCustom.App.Diagnostics;
 using PCustom.App.Interop;
 using PCustom.Core.Launcher;
@@ -124,11 +125,11 @@ internal static class ClaudeLauncher
         }
         try
         {
-            using var wt = Process.Start(new ProcessStartInfo("wt.exe", wtArgs) { UseShellExecute = true });
-            Log.Info($"claude: wt {wtArgs}");
+            var pid = AppActivation.Activate(AppActivation.WindowsTerminal, wtArgs);
+            Log.Info($"claude: terminal pid={pid} {wtArgs}");
             return;
         }
-        catch (System.ComponentModel.Win32Exception ex)
+        catch (COMException ex)
         {
             Log.Error("claude: windows terminal", ex);
         }
