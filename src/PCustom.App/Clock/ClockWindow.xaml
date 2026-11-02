@@ -7,7 +7,7 @@
         AllowsTransparency="True" Background="Transparent"
         SizeToContent="WidthAndHeight">
     <Border x:Name="Card" Cursor="SizeAll" BorderBrush="#26FFFFFF" BorderThickness="1"
-            ToolTipService.InitialShowDelay="1200" ToolTip="Arrastra para mover · rueda: tamaño">
+            ToolTipService.InitialShowDelay="1200" ToolTip="Arrastra para mover · rueda: tamaño · doble clic: centrar">
         <!-- One cell per character, digits at a fixed width, so the time does not jitter as it changes. -->
         <StackPanel x:Name="Cells" Orientation="Horizontal"/>
     </Border>
