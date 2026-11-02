@@ -17,7 +17,9 @@
         <CheckBox x:Name="DockToggle" Style="{StaticResource Switch}" Content="Barra de tareas propia"
                   Click="OnChanged"/>
         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                   Text="Oculta la barra de Windows en el monitor principal. Al desactivarla o cerrar PCustom vuelve a aparecer."/>
+                   Text="Oculta la barra de Windows en todos los monitores. Al desactivarla o cerrar PCustom vuelve a aparecer."/>
+        <CheckBox x:Name="WinKeyToggle" Style="{StaticResource Switch}" Content="Tecla Windows muestra la barra"
+                  Click="OnChanged" Margin="0,6,0,0"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
                 HorizontalAlignment="Left"/>

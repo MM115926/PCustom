@@ -54,6 +54,12 @@
                         <Rectangle Grid.Row="2" Grid.Column="2" Fill="#FF4CC2FF" RadiusX="1" RadiusY="1"/>
                     </Grid>
                 </Button>
+                <Button x:Name="PowerButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
+                        ToolTip="Inicio/Apagado" Click="OnPowerClick">
+                    <TextBlock Text="&#xE7E8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{StaticResource TextPrimary}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>

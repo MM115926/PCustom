@@ -76,6 +76,10 @@ public partial class DockWindow : Window
     private readonly bool _isPrimary;
     private readonly TaskbarAppsMode _appsMode;
     private (IntPtr Window, int MonitorBottom)? _liftedStart;
+    private bool _keyHold;
+    private IntPtr _keyHoldForeground;
+
+    public IntPtr MonitorHandle => _monitor;
     private PixelRect _trayHost;
 
     // Reveal animation: 0 = parked below the screen (window hidden), 1 = shown.
@@ -200,9 +204,14 @@ public partial class DockWindow : Window
         var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)
             || (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
         if (_ticks % ShellFlyoutCheckEveryTicks == 0) _shellFlyoutOpen = ShellFlyoutOpen();
+        UpdateKeyHold(p, shown, monitor);
         var hold = _debugHold || _shellFlyoutOpen
             || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
-        if (!_hover.Update(inside || hold, moved, RestThresholdDip * scale, _clock.Elapsed)) return;
+        // Shown by the Windows key: no resting-pointer requirement, the cursor may be anywhere.
+        var changed = _keyHold
+            ? _hover.Update(true, _clock.Elapsed)
+            : _hover.Update(inside || hold, moved, RestThresholdDip * scale, _clock.Elapsed);
+        if (!changed) return;
         if (_hover.State == HoverState.Expanded) Reveal();
         else Conceal();
     }
@@ -623,6 +632,54 @@ public partial class DockWindow : Window
     // ---- start, clock, tray ----------------------------------------------------------------------
 
     private void OnStartClick(object sender, RoutedEventArgs e) => ShellHelper.ShowStartMenu();
+
+    private void OnPowerClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("DockMenu"),
+            PlacementTarget = PowerButton,
+            Placement = PlacementMode.Top,
+        };
+        foreach (var (label, action) in PowerActions.All)
+        {
+            var item = new MenuItem { Header = label, Style = (Style)FindResource("DockMenuItem") };
+            item.Click += (_, _) =>
+            {
+                Log.Info($"dock: power {action}");
+                PowerActions.Run(action);
+            };
+            menu.Items.Add(item);
+        }
+        menu.Opened += (_, _) => _menuOpen = true;
+        menu.Closed += (_, _) => _menuOpen = false;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Windows key tapped: show the dock until the key is tapped again, Escape, a click
+    /// outside it, or another window comes to the front.</summary>
+    public void ToggleFromKey()
+    {
+        if (_keyHold)
+        {
+            _keyHold = false;
+            return;
+        }
+        _keyHold = true;
+        _keyHoldForeground = Native.GetForegroundWindow();
+    }
+
+    public void ReleaseKeyHold() => _keyHold = false;
+
+    private void UpdateKeyHold(Native.POINT p, bool shown, PixelRect monitor)
+    {
+        if (!_keyHold) return;
+        if (_menuOpen) return; // the power menu was opened from the dock: keep it up under the menu
+        var outside = !(shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
+        var clicked = (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_LBUTTON) & 0x8000) != 0
+            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_RBUTTON) & 0x8000) != 0;
+        if ((clicked && outside) || Native.GetForegroundWindow() != _keyHoldForeground) _keyHold = false;
+    }
 
     private void OnClockClick(object sender, RoutedEventArgs e) => ShellHelper.ShowNotificationCenter();
 
