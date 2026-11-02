@@ -64,6 +64,13 @@ public static class PCustomTaskbarRescue
         abd.lParam = (IntPtr)state;
         SHAppBarMessage(10, ref abd); // ABM_SETSTATE
         ShowWindowAsync(tray, 8);     // SW_SHOWNA
+        h = IntPtr.Zero;               // secondary taskbars on the other monitors
+        while ((h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+        {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (pid == shellPid) ShowWindowAsync(h, 8);
+        }
         SendNotifyMessage((IntPtr)0xFFFF, RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
         return true;
     }

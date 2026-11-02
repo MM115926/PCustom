@@ -31,10 +31,14 @@ internal static class ForegroundReader
     }
 
     /// <summary>Monitor rectangle and work area (physical pixels) of the primary monitor.</summary>
-    public static (PixelRect Monitor, PixelRect WorkArea) Primary()
+    public static (PixelRect Monitor, PixelRect WorkArea) Primary() =>
+        Of(TaskbarNative.MonitorFromPoint(default, TaskbarNative.MONITOR_DEFAULTTOPRIMARY));
+
+    /// <summary>Monitor rectangle and work area (physical pixels) of a monitor handle.</summary>
+    public static (PixelRect Monitor, PixelRect WorkArea) Of(IntPtr monitor)
     {
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
-        Native.GetMonitorInfo(TaskbarNative.MonitorFromPoint(default, TaskbarNative.MONITOR_DEFAULTTOPRIMARY), ref info);
+        Native.GetMonitorInfo(monitor, ref info);
         var m = info.rcMonitor;
         var w = info.rcWork;
         return (new PixelRect(m.Left, m.Top, m.Right, m.Bottom), new PixelRect(w.Left, w.Top, w.Right, w.Bottom));

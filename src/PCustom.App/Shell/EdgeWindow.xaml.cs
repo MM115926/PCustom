@@ -249,8 +249,8 @@ public partial class EdgeWindow : Window
 
     private static string Fmt(PixelRect r) => $"{r.Left},{r.Top}-{r.Right},{r.Bottom}";
 
-    // The dock owns the primary monitor's bottom edge while it is enabled; the saved edge is kept.
-    private EdgeSide Edge => DockCoexistence.WidgetEdge(_settings.Edge, _monitor is { IsPrimary: true }, _settings.Dock.Enabled);
+    // The dock owns every monitor's bottom edge while it is enabled; the saved edge is kept.
+    private EdgeSide Edge => DockCoexistence.WidgetEdge(_settings.Edge, onPrimary: true, _settings.Dock.Enabled);
 
     private bool AlongVertical => Edge is EdgeSide.Left or EdgeSide.Right;
 
