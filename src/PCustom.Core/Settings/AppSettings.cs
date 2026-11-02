@@ -32,6 +32,8 @@ public sealed class AppSettings
 
     public LauncherSettings Launcher { get; set; } = new();
 
+    public ClockSettings Clock { get; set; } = new();
+
     public bool IsModuleEnabled(string id) =>
         Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram";
 }

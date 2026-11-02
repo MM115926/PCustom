@@ -36,6 +36,7 @@ public partial class SettingsView : UserControl
         DockToggle.IsChecked = settings.Dock.Enabled;
         WinKeyToggle.IsChecked = settings.Dock.WinKeyShowsDock;
         LauncherToggle.IsChecked = settings.Launcher.Enabled;
+        ClockToggle.IsChecked = settings.Clock.Enabled;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
@@ -46,6 +47,7 @@ public partial class SettingsView : UserControl
         _settings.Dock.Enabled = DockToggle.IsChecked == true;
         _settings.Dock.WinKeyShowsDock = WinKeyToggle.IsChecked == true;
         _settings.Launcher.Enabled = LauncherToggle.IsChecked == true;
+        _settings.Clock.Enabled = ClockToggle.IsChecked == true;
         _onChanged();
     }
 
