@@ -35,6 +35,7 @@ public partial class SettingsView : UserControl
         AlwaysOpen.IsChecked = settings.AlwaysOpen;
         DockToggle.IsChecked = settings.Dock.Enabled;
         WinKeyToggle.IsChecked = settings.Dock.WinKeyShowsDock;
+        LauncherToggle.IsChecked = settings.Launcher.Enabled;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
@@ -44,6 +45,7 @@ public partial class SettingsView : UserControl
         _settings.AlwaysOpen = AlwaysOpen.IsChecked == true;
         _settings.Dock.Enabled = DockToggle.IsChecked == true;
         _settings.Dock.WinKeyShowsDock = WinKeyToggle.IsChecked == true;
+        _settings.Launcher.Enabled = LauncherToggle.IsChecked == true;
         _onChanged();
     }
 

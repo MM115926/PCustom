@@ -24,11 +24,14 @@ public sealed class AppSettings
     public Dictionary<string, bool> Modules { get; set; } = new()
     {
         ["whatsapp"] = true,
+        ["instagram"] = true,
         ["media"] = false,
         ["clock"] = false,
         ["system"] = false,
     };
 
+    public LauncherSettings Launcher { get; set; } = new();
+
     public bool IsModuleEnabled(string id) =>
-        Modules.TryGetValue(id, out var on) ? on : id == "whatsapp";
+        Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram";
 }

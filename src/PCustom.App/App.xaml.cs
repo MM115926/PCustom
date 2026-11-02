@@ -2,8 +2,9 @@ using System.Windows;
 using System.Windows.Interop;
 using PCustom.App.Diagnostics;
 using PCustom.App.Dock;
+using PCustom.App.Launcher;
 using PCustom.App.Modules;
-using PCustom.App.Modules.WhatsApp;
+using PCustom.App.Modules.Chat;
 using PCustom.App.Shell;
 using PCustom.Core.Settings;
 
@@ -14,6 +15,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private ModuleHost? _host;
     private DockHost? _dock;
+    private LauncherHost? _launcher;
     private bool _exitRequested;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -86,6 +88,10 @@ public partial class App : Application
         window.SettingsChanged += _dock.Apply;
         _dock.Lost += reason => RequestExit($"dock {reason}");
         _dock.Apply();
+
+        _launcher = new LauncherHost(settings, store);
+        window.SettingsChanged += _launcher.Apply;
+        _launcher.Apply();
     }
 
     /// <summary>
@@ -102,15 +108,17 @@ public partial class App : Application
         Shutdown();
     }
 
-    private static IWidgetModule[] CreateModules() => new IWidgetModule[]
+    private static IWidgetModule[] CreateModules()
     {
-        new WhatsAppModule(new WindowsNotificationSource()),
-    };
+        var toasts = new WindowsNotificationSource();
+        return new IWidgetModule[] { ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts) };
+    }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _exitRequested = true;
         _dock?.Stop();
+        _launcher?.Stop();
         _host?.StopAll();
         Log.Info("exit");
         _singleInstance?.Dispose();

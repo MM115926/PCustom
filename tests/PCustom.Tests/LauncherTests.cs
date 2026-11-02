@@ -1,0 +1,147 @@
+using PCustom.Core.Launcher;
+using PCustom.Core.Settings;
+
+namespace PCustom.Tests;
+
+public class LauncherTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 2, 18, 0, 0, TimeSpan.Zero);
+    private const string Id = "48c58dd5-3fc0-4c44-810b-e11528fbe5f7";
+
+    [Fact]
+    public void Summarize_takes_the_cwd_and_the_last_ai_title()
+    {
+        var (cwd, title) = ClaudeSessions.Summarize(new[]
+        {
+            "{\"type\":\"mode\",\"mode\":\"normal\"}",
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hola\"},\"cwd\":\"C:\\\\Users\\\\m\\\\Game\"}",
+            "{\"type\":\"ai-title\",\"aiTitle\":\"Primero\"}",
+            "{\"type\":\"ai-title\",\"aiTitle\":\"Estado del juego\"}",
+        });
+        Assert.Equal(@"C:\Users\m\Game", cwd);
+        Assert.Equal("Estado del juego", title);
+    }
+
+    [Fact]
+    public void Summarize_falls_back_to_the_first_typed_prompt()
+    {
+        var (_, title) = ClaudeSessions.Summarize(new[]
+        {
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/clear</command-name>\"},\"cwd\":\"C:\\\\x\"}",
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\"}]}}",
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"  arregla\\n el   dock \"}}",
+        });
+        Assert.Equal("arregla el dock", title);
+    }
+
+    [Fact]
+    public void Summarize_survives_a_truncated_line_and_no_title()
+    {
+        var (cwd, title) = ClaudeSessions.Summarize(new[] { "{\"type\":\"ai-title\",\"aiTi", "{\"cwd\":" });
+        Assert.Null(cwd);
+        Assert.Equal(ClaudeSessions.UntitledTitle, title);
+    }
+
+    [Fact]
+    public void Running_record_is_read_and_garbage_is_ignored()
+    {
+        Assert.Equal((Id, 33800), ClaudeSessions.ReadRunning($"{{\"pid\":33800,\"sessionId\":\"{Id}\"}}"));
+        Assert.Null(ClaudeSessions.ReadRunning("{\"pid\":\"x\"}"));
+        Assert.Null(ClaudeSessions.ReadRunning("not json"));
+    }
+
+    [Fact]
+    public void Resume_tab_quotes_the_folder_and_strips_separators_from_the_title()
+    {
+        var args = ClaudeCommand.ResumeTab(@"C:\Users\m\My Game", "a;b \"c\"", Id);
+        Assert.Equal(
+            "-w 0 new-tab -d \"C:\\Users\\m\\My Game\" --title \"a,b c\" " +
+            $"powershell.exe -NoExit -Command claude --dangerously-skip-permissions --resume {Id}", args);
+        Assert.Contains("-d \"D:\\.\"", ClaudeCommand.NewTab(@"D:\", "x"));
+        Assert.Throws<ArgumentException>(() => ClaudeCommand.ResumeTab(@"C:\x", "t", "1; rm -rf"));
+    }
+
+    [Fact]
+    public void Touch_moves_an_app_to_the_front_and_caps_the_history_without_dropping_pins()
+    {
+        var apps = new List<RecentApp>();
+        Assert.True(RecentAppList.Touch(apps, PinKind.Shortcut, @"C:\a.exe", "A", T0));
+        Assert.True(RecentAppList.Touch(apps, PinKind.AppId, "B!App", "B", T0.AddMinutes(1)));
+        Assert.True(RecentAppList.Touch(apps, PinKind.Shortcut, @"c:\A.EXE", "A", T0.AddMinutes(2)));
+        Assert.Equal(new[] { "A", "B" }, apps.Select(a => a.Name));
+        Assert.False(RecentAppList.Touch(apps, PinKind.Shortcut, @"C:\a.exe", "A", T0.AddMinutes(3)));
+
+        apps[^1].Pinned = true;
+        for (var i = 0; i < RecentAppList.MaxKept + 5; i++)
+            RecentAppList.Touch(apps, PinKind.Shortcut, $@"C:\{i}.exe", $"{i}", T0.AddMinutes(10 + i));
+        Assert.Equal(RecentAppList.MaxKept, apps.Count);
+        Assert.Contains(apps, a => a.Name == "B");
+    }
+
+    [Fact]
+    public void Visible_puts_pins_first_and_clear_keeps_them()
+    {
+        var apps = new List<RecentApp>
+        {
+            new() { Target = "1", Name = "new", LastUsed = T0.AddHours(2) },
+            new() { Target = "2", Name = "old", LastUsed = T0 },
+            new() { Target = "3", Name = "pin", LastUsed = T0.AddHours(-5), Pinned = true },
+        };
+        Assert.Equal(new[] { "pin", "new" }, RecentAppList.Visible(apps, 2).Select(a => a.Name));
+        RecentAppList.ClearHistory(apps);
+        Assert.Equal(new[] { "pin" }, apps.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void Relative_time_reads_naturally()
+    {
+        Assert.Equal("ahora", RelativeTime.Format(T0, T0.AddSeconds(30)));
+        Assert.Equal("hace 5 min", RelativeTime.Format(T0, T0.AddMinutes(5)));
+        Assert.Equal("hace 3 días", RelativeTime.Format(T0, T0.AddDays(3)));
+    }
+
+    [Fact]
+    public void Normalize_repairs_out_of_range_values()
+    {
+        var s = new LauncherSettings { X = double.NaN, Y = 4, Size = 500, RecentApps = null!, PinnedSessions = null! };
+        s.Normalize();
+        Assert.Equal(0.99, s.X);
+        Assert.Equal(1, s.Y);
+        Assert.Equal(LauncherSettings.MaxSize, s.Size);
+        Assert.NotNull(s.RecentApps);
+        Assert.NotNull(s.PinnedSessions);
+    }
+
+    [Fact]
+    public void Recent_reads_newest_transcripts_skips_subagents_and_keeps_pinned_older_ones()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pcustom-claude-" + Guid.NewGuid().ToString("N"));
+        const string cwdLine = "{\"cwd\":\"C:\\\\x\"}";
+        try
+        {
+            var project = Directory.CreateDirectory(Path.Combine(root, "projects", "C--x")).FullName;
+            var subagents = Directory.CreateDirectory(Path.Combine(project, "sub", "subagents")).FullName;
+            string Write(string id, int hoursAgo, string title)
+            {
+                var path = Path.Combine(project, id + ".jsonl");
+                File.WriteAllLines(path, new[] { cwdLine, $"{{\"type\":\"ai-title\",\"aiTitle\":\"{title}\"}}" });
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-hoursAgo));
+                return id;
+            }
+            var a = Write("aaaaaaaa-0000-0000-0000-000000000001", 1, "A");
+            Write("aaaaaaaa-0000-0000-0000-000000000002", 2, "B");
+            var c = Write("aaaaaaaa-0000-0000-0000-000000000003", 30, "C");
+            File.WriteAllText(Path.Combine(subagents, "aaaaaaaa-0000-0000-0000-000000000009.jsonl"), cwdLine);
+            File.WriteAllText(Path.Combine(project, "notes.jsonl"), cwdLine);
+
+            var recent = ClaudeSessions.Recent(root, 1, File.ReadLines, new HashSet<string> { c });
+            Assert.Equal(new[] { a, c }, recent.Select(s => s.Id));
+            Assert.Equal(new[] { "A", "C" }, recent.Select(s => s.Title));
+            Assert.Equal(@"C:\x", recent[0].Cwd);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+}
