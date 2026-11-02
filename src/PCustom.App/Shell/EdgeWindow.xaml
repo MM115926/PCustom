@@ -14,12 +14,9 @@
                 Background="#66202024" BorderBrush="{StaticResource Divider}" BorderThickness="1"
                 Padding="14,10,14,12">
             <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button x:Name="GearButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
-                            Content="&#xE713;" ToolTip="Ajustes" Click="OnGearClick"/>
-                    <TextBlock Text="PCustom" Style="{StaticResource SubtleText}" FontSize="11"
-                               VerticalAlignment="Center"/>
-                </DockPanel>
+                <Button x:Name="GearButton" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,0,6"
+                        Style="{StaticResource IconButton}"
+                        Content="&#xE713;" ToolTip="Ajustes" Click="OnGearClick"/>
                 <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel x:Name="ModuleStack"/>
                 </ScrollViewer>
