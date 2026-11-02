@@ -17,8 +17,10 @@ using PCustom.Core.Shell;
 namespace PCustom.App.Clock;
 
 /// <summary>
-/// Floating clock with hours, minutes and seconds. Dragged anywhere on any monitor; the mouse
-/// wheel changes its size. Hidden while a fullscreen app runs on its monitor.
+/// Floating clock with hours, minutes and seconds. It fades out when the cursor comes near and lets
+/// clicks through to what is below; holding Ctrl keeps it visible to drag it anywhere, resize it
+/// with the wheel or double-click it to center it horizontally. Hidden while a fullscreen app runs
+/// on its monitor.
 /// </summary>
 public partial class ClockWindow : Window
 {
@@ -26,6 +28,11 @@ public partial class ClockWindow : Window
     private const double SizeStep = 4;
     private const int DragThresholdPx = 4;
     private const string FallbackFont = "Bahnschrift";
+    private const int VkControl = 0x11;
+    private const long WsExTransparent = 0x00000020;
+    // How close the cursor gets before the clock fades away.
+    private const double NearMarginDip = 24;
+    private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(180);
     private static readonly Duration HoverDuration = TimeSpan.FromMilliseconds(120);
     private static readonly Color IdleFill = Color.FromArgb(0x80, 0x20, 0x20, 0x24);
     private static readonly Color HoverFill = Color.FromArgb(0xB3, 0x20, 0x20, 0x24);
@@ -38,6 +45,8 @@ public partial class ClockWindow : Window
     private readonly DispatcherTimer _fullscreenTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly SolidColorBrush _fill = new(IdleFill);
     private readonly List<TextBlock> _cells = new();
+    private readonly DispatcherTimer _proximity = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private bool _faded;
     private IntPtr _hwnd;
     private bool _fullscreenHidden;
     private bool _pressed;
@@ -57,6 +66,7 @@ public partial class ClockWindow : Window
 
         _tick.Tick += (_, _) => UpdateTime();
         _fullscreenTimer.Tick += (_, _) => UpdateFullscreen();
+        _proximity.Tick += (_, _) => UpdateFade();
         Card.MouseEnter += (_, _) => AnimateFill(HoverFill);
         Card.MouseLeave += (_, _) =>
         {
@@ -82,12 +92,14 @@ public partial class ClockWindow : Window
         Place();
         _tick.Start();
         _fullscreenTimer.Start();
+        _proximity.Start();
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _tick.Stop();
         _fullscreenTimer.Stop();
+        _proximity.Stop();
         base.OnClosed(e);
     }
 
@@ -173,6 +185,33 @@ public partial class ClockWindow : Window
         return new FontFamily(FallbackFont);
     }
 
+    // ---- Fade on approach ----
+
+    private void UpdateFade()
+    {
+        if (_hwnd == IntPtr.Zero || _fullscreenHidden) return;
+        Native.GetCursorPos(out var p);
+        Native.GetWindowRect(_hwnd, out var r);
+        var margin = (int)Math.Round(NearMarginDip * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        var near = p.X >= r.Left - margin && p.X < r.Right + margin && p.Y >= r.Top - margin && p.Y < r.Bottom + margin;
+        var ctrl = (TaskbarNative.GetAsyncKeyState(VkControl) & 0x8000) != 0;
+        SetFaded(near && !ctrl && !_pressed);
+    }
+
+    // Faded, the window is also transparent to the mouse, so clicks reach the window below.
+    private void SetFaded(bool faded)
+    {
+        if (faded == _faded) return;
+        _faded = faded;
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
+            (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
+        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : 1, FadeDuration)
+        {
+            EasingFunction = new CubicEase { EasingMode = faded ? EasingMode.EaseOut : EasingMode.EaseIn },
+        });
+    }
+
     // ---- Placement, drag and size ----
 
     private void Place()
@@ -187,6 +226,12 @@ public partial class ClockWindow : Window
 
     private void OnDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.ClickCount == 2)
+        {
+            CenterHorizontally();
+            e.Handled = true;
+            return;
+        }
         Native.GetCursorPos(out _pressCursor);
         Native.GetWindowRect(_hwnd, out _pressRect);
         if (!Card.CaptureMouse()) return;
@@ -229,6 +274,15 @@ public partial class ClockWindow : Window
         if (!Card.IsMouseOver) AnimateFill(IdleFill);
         if (!dragged) return;
         FloatingPlacement.SaveCenter(_hwnd, _settings, "clock");
+        _save();
+        Place();
+    }
+
+    // Keeps the height it was left at and the monitor it is on.
+    private void CenterHorizontally()
+    {
+        FloatingPlacement.SaveCenter(_hwnd, _settings, "clock");
+        _settings.X = 0.5;
         _save();
         Place();
     }
