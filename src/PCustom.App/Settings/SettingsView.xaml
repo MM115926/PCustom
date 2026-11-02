@@ -11,6 +11,12 @@
         <CheckBox x:Name="Startup" Style="{StaticResource Switch}" Content="Iniciar con Windows"
                   Click="OnChanged"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
+        <TextBlock Text="Barra de tareas" Style="{StaticResource ModuleHeader}" Margin="0,0,0,4"/>
+        <CheckBox x:Name="DockToggle" Style="{StaticResource Switch}" Content="Barra de tareas propia"
+                  Click="OnChanged"/>
+        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Oculta la barra de Windows en el monitor principal. Al desactivarla o cerrar PCustom vuelve a aparecer."/>
+        <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
                 HorizontalAlignment="Left"/>
     </StackPanel>
