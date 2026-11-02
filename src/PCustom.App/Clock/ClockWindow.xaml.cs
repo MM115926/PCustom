@@ -36,8 +36,7 @@ public partial class ClockWindow : Window
     private const double NearMarginDip = 24;
     private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(180);
     private static readonly Duration HoverDuration = TimeSpan.FromMilliseconds(120);
-    private static readonly Color IdleFill = Color.FromArgb(0x80, 0x20, 0x20, 0x24);
-    private static readonly Color HoverFill = Color.FromArgb(0xB3, 0x20, 0x20, 0x24);
+    private static readonly Color CardTint = Color.FromRgb(0x20, 0x20, 0x24);
     private static readonly Brush TextBrush = Frozen(Color.FromRgb(0xF3, 0xF3, 0xF3));
 
     private readonly ClockSettings _settings;
@@ -45,7 +44,7 @@ public partial class ClockWindow : Window
     private readonly FontFamily _font = ResolveFont();
     private readonly DispatcherTimer _tick = new(DispatcherPriority.Render);
     private readonly DispatcherTimer _fullscreenTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
-    private readonly SolidColorBrush _fill = new(IdleFill);
+    private readonly SolidColorBrush _fill = new(CardTint);
     private readonly List<TextBlock> _cells = new();
     private readonly DispatcherTimer _proximity = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _faded;
@@ -62,7 +61,7 @@ public partial class ClockWindow : Window
         _settings = settings;
         _save = save;
         Card.Background = _fill;
-        Card.Opacity = _settings.Opacity;
+        ApplyOpacity();
         Log.Info($"clock: font {_font.Source}");
         BuildCells();
         UpdateTime();
@@ -70,10 +69,10 @@ public partial class ClockWindow : Window
         _tick.Tick += (_, _) => UpdateTime();
         _fullscreenTimer.Tick += (_, _) => UpdateFullscreen();
         _proximity.Tick += (_, _) => UpdateFade();
-        Card.MouseEnter += (_, _) => AnimateFill(HoverFill);
+        Card.MouseEnter += (_, _) => AnimateFill(HoverFill());
         Card.MouseLeave += (_, _) =>
         {
-            if (!_pressed) AnimateFill(IdleFill);
+            if (!_pressed) AnimateFill(IdleFill());
         };
         Card.MouseLeftButtonDown += OnDown;
         Card.MouseMove += OnMove;
@@ -209,7 +208,7 @@ public partial class ClockWindow : Window
         var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
             (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
-        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : _settings.Opacity, FadeDuration)
+        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : DigitsOpacity, FadeDuration)
         {
             EasingFunction = new CubicEase { EasingMode = faded ? EasingMode.EaseOut : EasingMode.EaseIn },
         });
@@ -274,7 +273,7 @@ public partial class ClockWindow : Window
         _pressed = false;
         _dragging = false;
         Card.ReleaseMouseCapture();
-        if (!Card.IsMouseOver) AnimateFill(IdleFill);
+        if (!Card.IsMouseOver) AnimateFill(IdleFill());
         if (!dragged) return;
         FloatingPlacement.SaveCenter(_hwnd, _settings, "clock");
         _save();
@@ -300,8 +299,7 @@ public partial class ClockWindow : Window
                 ClockSettings.MinOpacity, 1), 2);
             if (opacity == _settings.Opacity) return;
             _settings.Opacity = opacity;
-            Card.BeginAnimation(OpacityProperty, null);
-            Card.Opacity = opacity;
+            ApplyOpacity();
             _save();
             return;
         }
@@ -311,6 +309,23 @@ public partial class ClockWindow : Window
         BuildCells();
         UpdateTime();
         _save();
+    }
+
+    // The opacity setting is the card's: 100 % is a solid card. The digits stay readable longer,
+    // reaching full strength at half the card's opacity.
+    private double DigitsOpacity => Math.Clamp(_settings.Opacity * 2, 0.35, 1);
+
+    private Color IdleFill() => Color.FromArgb((byte)Math.Round(_settings.Opacity * 255), CardTint.R, CardTint.G, CardTint.B);
+
+    private Color HoverFill() =>
+        Color.FromArgb((byte)Math.Min(255, Math.Round(_settings.Opacity * 255) + 0x33), CardTint.R, CardTint.G, CardTint.B);
+
+    private void ApplyOpacity()
+    {
+        _fill.BeginAnimation(SolidColorBrush.ColorProperty, null);
+        _fill.Color = Card.IsMouseOver ? HoverFill() : IdleFill();
+        Card.BeginAnimation(OpacityProperty, null);
+        Card.Opacity = _faded ? 0 : DigitsOpacity;
     }
 
     private void AnimateFill(Color to) =>
