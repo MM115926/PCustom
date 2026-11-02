@@ -61,6 +61,15 @@
                         <TextBlock Text="Apps recientes" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
+                <Button x:Name="ProjectsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Proyectos" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
                 <Button x:Name="SpotifyRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
@@ -106,6 +115,36 @@
                                                 <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Project folders Claude Code has worked in -->
+                <StackPanel x:Name="ProjectsPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="ProjectsEmpty" Style="{StaticResource SubtleText}" Margin="6,2,6,6"
+                               TextWrapping="Wrap" Text="Aún no hay proyectos de Claude Code."/>
+                    <ItemsControl x:Name="ProjectList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource RowButton}" Click="OnProjectClick"
+                                        ToolTip="Nueva sesión de Claude aquí">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0">
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE943;"
+                                                    ToolTip="Abrir en VS Code" Click="OnProjectCodeClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE838;"
+                                                    ToolTip="Abrir carpeta" Click="OnProjectFolderClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE756;"
+                                                    ToolTip="Abrir Terminal aquí" Click="OnProjectTerminalClick"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}"
+                                                       TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>

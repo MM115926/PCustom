@@ -45,9 +45,52 @@ public class LauncherTests
     [Fact]
     public void Running_record_is_read_and_garbage_is_ignored()
     {
-        Assert.Equal((Id, 33800), ClaudeSessions.ReadRunning($"{{\"pid\":33800,\"sessionId\":\"{Id}\"}}"));
+        var r = ClaudeSessions.ReadRunning(
+            $"{{\"pid\":33800,\"sessionId\":\"{Id}\",\"cwd\":\"C:\\\\x\",\"name\":\"pc\",\"status\":\"busy\"}}");
+        Assert.Equal(new ClaudeRunning(Id, 33800, "busy", @"C:\x", "pc"), r);
+        Assert.True(r!.IsBusy);
+        Assert.Equal("", ClaudeSessions.ReadRunning($"{{\"pid\":1,\"sessionId\":\"{Id}\"}}")!.Status);
         Assert.Null(ClaudeSessions.ReadRunning("{\"pid\":\"x\"}"));
         Assert.Null(ClaudeSessions.ReadRunning("not json"));
+    }
+
+    private static ClaudeRunning Run(string id, string status) => new(id, 1, status, @"C:\x", id);
+
+    [Fact]
+    public void Attention_alerts_when_a_working_session_stops_and_clears_when_it_works_again()
+    {
+        var a = new ClaudeAttention();
+        Assert.Equal((false, 0), a.Apply(new[] { Run("s1", "busy"), Run("s2", "idle") }, T0));
+        // s2 was already idle at start: no alert. s1 stops working: alert.
+        Assert.Equal((true, 1), a.Apply(new[] { Run("s1", "idle"), Run("s2", "idle") }, T0.AddMinutes(1)));
+        Assert.Equal("s1", Assert.Single(a.Waiting).Session.SessionId);
+        Assert.Equal((false, 0), a.Apply(new[] { Run("s1", "waiting"), Run("s2", "idle") }, T0.AddMinutes(2)));
+        Assert.Equal((true, 0), a.Apply(new[] { Run("s1", "busy") }, T0.AddMinutes(3)));
+        Assert.Empty(a.Waiting);
+    }
+
+    [Fact]
+    public void Attention_forgets_ended_and_dismissed_sessions()
+    {
+        var a = new ClaudeAttention();
+        a.Apply(new[] { Run("s1", "busy"), Run("s2", "busy") }, T0);
+        a.Apply(new[] { Run("s1", "idle"), Run("s2", "idle") }, T0);
+        Assert.Equal(2, a.Waiting.Count);
+        Assert.True(a.Dismiss("s2"));
+        Assert.Equal((true, 0), a.Apply(new[] { Run("s2", "idle") }, T0));
+        Assert.Empty(a.Waiting);
+    }
+
+    [Fact]
+    public void First_cwd_stops_at_the_first_line_naming_a_folder()
+    {
+        IEnumerable<string> Lines()
+        {
+            yield return "{\"type\":\"mode\"}";
+            yield return "{\"cwd\":\"C:\\\\a\"}";
+            throw new InvalidOperationException("read past the first cwd");
+        }
+        Assert.Equal(@"C:\a", ClaudeSessions.FirstCwd(Lines()));
     }
 
     [Fact]

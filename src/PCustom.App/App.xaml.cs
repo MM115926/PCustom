@@ -6,6 +6,8 @@ using PCustom.App.Dock;
 using PCustom.App.Launcher;
 using PCustom.App.Modules;
 using PCustom.App.Modules.Chat;
+using PCustom.App.Modules.Claude;
+using PCustom.App.Modules.PcStats;
 using PCustom.App.Shell;
 using PCustom.Core.Settings;
 
@@ -117,7 +119,10 @@ public partial class App : Application
     private static IWidgetModule[] CreateModules()
     {
         var toasts = new WindowsNotificationSource();
-        return new IWidgetModule[] { ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts) };
+        return new IWidgetModule[]
+        {
+            ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts), new ClaudeModule(), new PcStatsModule(),
+        };
     }
 
     protected override void OnExit(ExitEventArgs e)

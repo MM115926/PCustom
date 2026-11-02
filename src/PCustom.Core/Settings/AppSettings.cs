@@ -25,6 +25,8 @@ public sealed class AppSettings
     {
         ["whatsapp"] = true,
         ["instagram"] = true,
+        ["claude"] = true,
+        ["pcstats"] = true,
         ["media"] = false,
         ["clock"] = false,
         ["system"] = false,
@@ -35,5 +37,5 @@ public sealed class AppSettings
     public ClockSettings Clock { get; set; } = new();
 
     public bool IsModuleEnabled(string id) =>
-        Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram";
+        Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram" or "claude" or "pcstats";
 }
