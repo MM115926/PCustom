@@ -192,7 +192,7 @@ public partial class EdgeWindow : Window
         var window = new PixelRect(r.Left, r.Top, r.Right, r.Bottom);
         var panelShown = _hover.State == HoverState.Expanded || _closing;
         if (!panelShown) _stripRect = window;
-        var inside = EdgeHitTest.IsHovering(p.X, p.Y, window, _stripRect, panelShown, _settings.Edge,
+        var inside = EdgeHitTest.IsHovering(p.X, p.Y, window, _stripRect, panelShown, Edge,
             (int)Math.Round(HotZoneInward * scale),
             (int)Math.Round(HotZonePadding * scale));
         if (_hoverSuppressed)
@@ -242,7 +242,10 @@ public partial class EdgeWindow : Window
 
     private static string Fmt(PixelRect r) => $"{r.Left},{r.Top}-{r.Right},{r.Bottom}";
 
-    private bool AlongVertical => _settings.Edge is EdgeSide.Left or EdgeSide.Right;
+    // The dock owns the primary monitor's bottom edge while it is enabled; the saved edge is kept.
+    private EdgeSide Edge => DockCoexistence.WidgetEdge(_settings.Edge, _monitor is { IsPrimary: true }, _settings.Dock.Enabled);
+
+    private bool AlongVertical => Edge is EdgeSide.Left or EdgeSide.Right;
 
     private void Expand()
     {
@@ -297,7 +300,7 @@ public partial class EdgeWindow : Window
     }
 
     // The content slides in from the active edge.
-    private double ClosedOffset => _settings.Edge is EdgeSide.Right or EdgeSide.Bottom ? SlideOffset : -SlideOffset;
+    private double ClosedOffset => Edge is EdgeSide.Right or EdgeSide.Bottom ? SlideOffset : -SlideOffset;
 
     private DependencyProperty SlideProperty => AlongVertical ? TranslateTransform.XProperty : TranslateTransform.YProperty;
 
@@ -361,7 +364,7 @@ public partial class EdgeWindow : Window
         var p = _panelRect;
         depth = Math.Clamp(depth, 1, Math.Max(1, PanelDepth(p)));
         _surfaceDepth = depth;
-        Place(_settings.Edge switch
+        Place(Edge switch
         {
             EdgeSide.Left => p with { Right = p.Left + depth },
             EdgeSide.Top => p with { Bottom = p.Top + depth },
@@ -379,13 +382,13 @@ public partial class EdgeWindow : Window
     private void AlignPanel()
     {
         PanelRoot.Width = PanelWidth;
-        PanelRoot.HorizontalAlignment = _settings.Edge switch
+        PanelRoot.HorizontalAlignment = Edge switch
         {
             EdgeSide.Right => HorizontalAlignment.Right,
             EdgeSide.Left => HorizontalAlignment.Left,
             _ => HorizontalAlignment.Center,
         };
-        PanelRoot.VerticalAlignment = _settings.Edge == EdgeSide.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        PanelRoot.VerticalAlignment = Edge == EdgeSide.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
     }
 
     // Content height in DIP, capped at a share of the work-area height; the rest scrolls.
@@ -397,14 +400,14 @@ public partial class EdgeWindow : Window
         PanelRoot.Measure(new Size(PanelWidth, double.PositiveInfinity));
         var height = Math.Min(Math.Ceiling(PanelRoot.DesiredSize.Height), cap);
         PanelRoot.Height = height;
-        return EdgePlacement.PanelRect(_monitor, _settings.Edge, _settings.Offset, PanelWidth, height);
+        return EdgePlacement.PanelRect(_monitor, Edge, _settings.Offset, PanelWidth, height);
     }
 
     private void Relayout()
     {
         if (_drag.IsActive) return;
         RefreshMonitors();
-        _stripRect = EdgePlacement.StripRect(_monitor, _settings.Edge, _settings.Offset, StripThickness, StripLength);
+        _stripRect = EdgePlacement.StripRect(_monitor, Edge, _settings.Offset, StripThickness, StripLength);
         if (_closing) FinishCollapse();
         else if (_hover.State == HoverState.Expanded)
         {
@@ -441,7 +444,7 @@ public partial class EdgeWindow : Window
         Grip.Orientation = AlongVertical ? Orientation.Vertical : Orientation.Horizontal;
         var thickness = _moveMode ? HandleThickness : _near ? StripNearThickness : StripThickness;
         var length = _moveMode ? HandleLength : StripLength;
-        Place(EdgePlacement.StripRect(_monitor, _settings.Edge, _settings.Offset, thickness, length));
+        Place(EdgePlacement.StripRect(_monitor, Edge, _settings.Offset, thickness, length));
         _surfaceDepth = ToPx(thickness);
     }
 
