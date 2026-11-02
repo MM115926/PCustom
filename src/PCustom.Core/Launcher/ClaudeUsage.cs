@@ -8,6 +8,14 @@ public sealed record UsageEntry(string MessageId, DateTimeOffset Time, long Toke
 
 public sealed record UsagePeriod(long Tokens, int Sessions);
 
+public sealed record ProjectTokens(string Project, long Tokens);
+
+public sealed record UsageBreakdown(
+    IReadOnlyList<ProjectTokens> Today, IReadOnlyList<ProjectTokens> Week, IReadOnlyList<ProjectTokens> Total);
+
+/// <summary>A summary and where its tokens went.</summary>
+public sealed record UsageReport(UsageSummary Summary, UsageBreakdown Breakdown);
+
 public sealed record UsageSummary(UsagePeriod Today, UsagePeriod Week, UsagePeriod Total, string? TopProjectToday);
 
 /// <summary>Reads token usage out of Claude Code transcript lines.</summary>
@@ -113,6 +121,34 @@ public sealed class UsageTally
             Period(day => day >= monday && day <= today),
             Period(_ => true),
             top);
+    }
+
+    /// <summary>Tokens by project for today, the week and everything, largest first.</summary>
+    public UsageBreakdown Breakdown(DateTimeOffset now, Func<string, string>? name = null)
+    {
+        var today = DateOnly.FromDateTime(now.ToLocalTime().DateTime);
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        return new UsageBreakdown(
+            ByProject(day => day == today, name),
+            ByProject(day => day >= monday && day <= today, name),
+            ByProject(_ => true, name));
+    }
+
+    // Projects whose folders share a name (the same folder moved) are added together.
+    private IReadOnlyList<ProjectTokens> ByProject(Func<DateOnly, bool> include, Func<string, string>? name)
+    {
+        var sums = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (date, day) in _days)
+        {
+            if (!include(date)) continue;
+            foreach (var (project, tokens) in day.Projects)
+            {
+                var key = name?.Invoke(project) ?? project;
+                sums[key] = sums.GetValueOrDefault(key) + tokens;
+            }
+        }
+        return sums.Where(p => p.Value > 0).OrderByDescending(p => p.Value)
+            .Select(p => new ProjectTokens(p.Key, p.Value)).ToList();
     }
 
     private UsagePeriod Period(Func<DateOnly, bool> include)
