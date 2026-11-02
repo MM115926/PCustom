@@ -115,11 +115,12 @@ public class LauncherTests
     [Fact]
     public void Clock_normalize_repairs_out_of_range_values()
     {
-        var s = new ClockSettings { X = double.PositiveInfinity, Y = -2, Size = 3 };
+        var s = new ClockSettings { X = double.PositiveInfinity, Y = -2, Size = 3, Opacity = 0 };
         s.Normalize();
         Assert.Equal(0.5, s.X);
         Assert.Equal(0, s.Y);
         Assert.Equal(ClockSettings.MinSize, s.Size);
+        Assert.Equal(ClockSettings.MinOpacity, s.Opacity);
     }
 
     [Fact]

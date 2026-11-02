@@ -29,6 +29,8 @@ public partial class ClockWindow : Window
     private const int DragThresholdPx = 4;
     private const string FallbackFont = "Bahnschrift";
     private const int VkControl = 0x11;
+    private const int VkShift = 0x10;
+    private const double OpacityStep = 0.05;
     private const long WsExTransparent = 0x00000020;
     // How close the cursor gets before the clock fades away.
     private const double NearMarginDip = 24;
@@ -60,6 +62,7 @@ public partial class ClockWindow : Window
         _settings = settings;
         _save = save;
         Card.Background = _fill;
+        Card.Opacity = _settings.Opacity;
         Log.Info($"clock: font {_font.Source}");
         BuildCells();
         UpdateTime();
@@ -206,7 +209,7 @@ public partial class ClockWindow : Window
         var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
             (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
-        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : 1, FadeDuration)
+        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : _settings.Opacity, FadeDuration)
         {
             EasingFunction = new CubicEase { EasingMode = faded ? EasingMode.EaseOut : EasingMode.EaseIn },
         });
@@ -287,9 +290,21 @@ public partial class ClockWindow : Window
         Place();
     }
 
+    // Wheel: size. Shift + wheel: opacity (read from the key state, the window never has focus).
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
         e.Handled = true;
+        if ((TaskbarNative.GetAsyncKeyState(VkShift) & 0x8000) != 0)
+        {
+            var opacity = Math.Round(Math.Clamp(_settings.Opacity + Math.Sign(e.Delta) * OpacityStep,
+                ClockSettings.MinOpacity, 1), 2);
+            if (opacity == _settings.Opacity) return;
+            _settings.Opacity = opacity;
+            Card.BeginAnimation(OpacityProperty, null);
+            Card.Opacity = opacity;
+            _save();
+            return;
+        }
         var size = Math.Clamp(_settings.Size + Math.Sign(e.Delta) * SizeStep, ClockSettings.MinSize, ClockSettings.MaxSize);
         if (size == _settings.Size) return;
         _settings.Size = size;
