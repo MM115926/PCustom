@@ -83,14 +83,15 @@ public partial class LauncherPanel : Window
         });
     }
 
-    public void Toggle(PixelRect square)
-    {
-        if (_shown) HideMenu();
-        else ShowAt(square);
-    }
+    /// <summary>Raised when a click outside closed the menu, so the square's hover state can follow.</summary>
+    public event Action? Dismissed;
 
-    private void ShowAt(PixelRect square)
+    public bool IsOpen => _shown;
+
+    /// <summary>Opens next to the square; does nothing while already open.</summary>
+    public void Open(PixelRect square)
     {
+        if (_shown) return;
         _square = square;
         _shown = true;
         var monitor = MonitorOf(square);
@@ -168,10 +169,14 @@ public partial class LauncherPanel : Window
         _anyButtonWasDown = down;
         if (!pressed) return;
         Native.GetCursorPos(out var p);
-        if (IsOver(MainCard, p) || (SubCard.Visibility == Visibility.Visible && IsOver(SubCard, p)) || _isOverSquare(p))
-            return;
+        if (IsOverCards(p) || _isOverSquare(p)) return;
         HideMenu();
+        Dismissed?.Invoke();
     }
+
+    /// <summary>Whether the cursor is on the visible cards (the transparent rest of the window does not count).</summary>
+    internal bool IsOverCards(Native.POINT p) =>
+        _shown && (IsOver(MainCard, p) || (SubCard.Visibility == Visibility.Visible && IsOver(SubCard, p)));
 
     private static bool IsDown(int vk) => (TaskbarNative.GetAsyncKeyState(vk) & 0x8000) != 0;
 

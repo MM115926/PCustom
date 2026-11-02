@@ -11,7 +11,7 @@
             BorderBrush="#33202024" BorderThickness="1"
             RenderTransformOrigin="0.5,0.5" Cursor="Hand"
             ToolTipService.InitialShowDelay="1200"
-            ToolTip="Clic: accesos · arrastra para mover · rueda: tamaño">
+            ToolTip="Arrastra para mover · rueda: tamaño">
         <Border.RenderTransform>
             <ScaleTransform x:Name="SquareScale"/>
         </Border.RenderTransform>
