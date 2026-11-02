@@ -15,6 +15,9 @@ namespace PCustom.App.Modules.Claude;
 public sealed class ClaudeModule : IWidgetModule
 {
     private static readonly Color Orange = Color.FromRgb(0xD9, 0x77, 0x57);
+    private static readonly Color Red = Color.FromRgb(0xE5, 0x53, 0x4B);
+
+    private readonly LimitAlertTracker _limit = new();
 
     private readonly ClaudeAttention _attention = new();
     private readonly ClaudeView _view;
@@ -33,14 +36,21 @@ public sealed class ClaudeModule : IWidgetModule
             ClaudeLauncher.Focus(vm.Pid);
         };
         _view.Dismiss += vm => Dismiss(vm.SessionId);
+        _view.LimitDismissed += () =>
+        {
+            if (!_limit.Dismiss()) return;
+            _view.ShowLimit(null, Orange, DateTimeOffset.Now);
+            PendingChanged?.Invoke(this, EventArgs.Empty);
+        };
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
     public string Id => "claude";
     public string DisplayName => "Claude Code";
-    public Color Accent => Orange;
+    // Red on the strip while a limit is almost used up.
+    public Color Accent => _limit.Current?.Level == LimitLevel.Critical ? Red : Orange;
     public FrameworkElement View => _view;
-    public bool HasPending => _attention.Waiting.Count > 0;
+    public bool HasPending => _attention.Waiting.Count > 0 || _limit.Current is not null;
     public event EventHandler? PendingChanged;
     public event EventHandler? Pulse;
 
@@ -66,8 +76,13 @@ public sealed class ClaudeModule : IWidgetModule
             var hadPending = HasPending;
             var (changed, added) = _attention.Apply(running, DateTimeOffset.Now);
             if (changed || _view.WaitingList.ItemsSource is null) Render();
-            if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
-            if (added > 0) Pulse?.Invoke(this, EventArgs.Empty);
+            var level = _limit.Current?.Level;
+            var (limitChanged, raised) = _limit.Apply(ClaudeUsageReader.ReadLimits(), DateTimeOffset.Now);
+            if (limitChanged) _view.ShowLimit(_limit.Current, Accent, DateTimeOffset.Now);
+            if (raised) Log.Info($"claude limit: {_limit.Current!.Window} {_limit.Current.UsedPercent:0}% ({_limit.Current.Level})");
+            // A level change recolours the strip even when something was already pending.
+            if (HasPending != hadPending || level != _limit.Current?.Level) PendingChanged?.Invoke(this, EventArgs.Empty);
+            if (added > 0 || raised) Pulse?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
