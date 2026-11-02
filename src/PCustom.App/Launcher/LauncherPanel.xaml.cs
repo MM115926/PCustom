@@ -294,7 +294,7 @@ public partial class LauncherPanel : Window
             DonutCaption.Foreground = (Brush)FindResource("TextSubtle");
             return;
         }
-        DonutTotal.Text = slice.Share.Replace(" ", "");
+        DonutTotal.Text = ClaudeUsage.FormatTokens(slice.Tokens, Es);
         DonutCaption.Text = slice.Name.Length > 14 ? slice.Name[..13] + "…" : slice.Name;
         DonutCaption.Foreground = slice.Brush;
     }
