@@ -35,25 +35,6 @@
             <!-- Window height 40 + 2*1 padding + 2*1 border, plus the 4 DIP margin = 48 DIP: the band
                  Windows reserves for its own taskbar, so Start and the flyouts open just above the dock. -->
             <DockPanel Height="40" LastChildFill="True">
-                <Button x:Name="StartButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
-                        ToolTip="Inicio" Click="OnStartClick">
-                    <Grid Width="18" Height="18">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition Width="2"/>
-                            <ColumnDefinition/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition/>
-                            <RowDefinition Height="2"/>
-                            <RowDefinition/>
-                        </Grid.RowDefinitions>
-                        <Rectangle Grid.Row="0" Grid.Column="0" Fill="#FF4CC2FF" RadiusX="1" RadiusY="1"/>
-                        <Rectangle Grid.Row="0" Grid.Column="2" Fill="#FF4CC2FF" RadiusX="1" RadiusY="1"/>
-                        <Rectangle Grid.Row="2" Grid.Column="0" Fill="#FF4CC2FF" RadiusX="1" RadiusY="1"/>
-                        <Rectangle Grid.Row="2" Grid.Column="2" Fill="#FF4CC2FF" RadiusX="1" RadiusY="1"/>
-                    </Grid>
-                </Button>
                 <Button x:Name="PowerButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
                         ToolTip="Inicio/Apagado" Click="OnPowerClick">
                     <TextBlock Text="&#xE7E8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"

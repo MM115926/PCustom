@@ -635,8 +635,6 @@ public partial class DockWindow : Window
 
     // ---- start, clock, tray ----------------------------------------------------------------------
 
-    private void OnStartClick(object sender, RoutedEventArgs e) => ShellHelper.ShowStartMenu();
-
     private void OnPowerClick(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu
