@@ -75,7 +75,8 @@
                     </ItemsControl>
                     <Button x:Name="ClockButton" Style="{StaticResource TrayButton}" Padding="8,0"
                             ToolTip="Notificaciones" Click="OnClockClick">
-                        <StackPanel VerticalAlignment="Center">
+                        <!-- The tray style's icon font has no digits: the clock sets the text font back. -->
+                        <StackPanel VerticalAlignment="Center" TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
                             <TextBlock x:Name="TimeText" HorizontalAlignment="Right" FontSize="12"
                                        Foreground="{StaticResource TextPrimary}"/>
                             <TextBlock x:Name="DateText" HorizontalAlignment="Right" FontSize="11"
