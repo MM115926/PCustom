@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -131,6 +132,85 @@ public partial class LauncherPanel : Window
             new DoubleAnimation(_openLeft ? SlideDip : -SlideDip, 0, InDuration) { EasingFunction = ease });
         _anyButtonWasDown = true;
         _clickWatch.Start();
+        RefreshUsage();
+    }
+
+    // ---- Claude Code usage footer ----
+
+    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+    private bool _usageLoading;
+    private UsageSummary? _usage;
+
+    private async void RefreshUsage()
+    {
+        var limits = ClaudeUsageReader.ReadLimits();
+        var now = DateTimeOffset.Now;
+        ShowLeft(FiveHourBar, FiveHourLeft, limits?.FiveHour, now);
+        ShowLeft(WeekBar, WeekLeft, limits?.Week, now);
+        UsageFooter.Visibility = Visibility.Visible;
+        UsageFooter.ToolTip = UsageTip(limits, now);
+        if (_usageLoading) return;
+        _usageLoading = true;
+        try
+        {
+            _usage = await Task.Run(ClaudeUsageReader.Shared.Refresh);
+            var today = _usage.Today;
+            UsageToday.Text = $"Hoy {ClaudeUsage.FormatTokens(today.Tokens, Es)} tokens · "
+                              + (today.Sessions == 1 ? "1 sesión" : $"{today.Sessions} sesiones");
+            UsageFooter.ToolTip = UsageTip(limits, DateTimeOffset.Now);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("launcher: claude usage", ex);
+        }
+        finally
+        {
+            _usageLoading = false;
+        }
+    }
+
+    private static void ShowLeft(ProgressBar bar, TextBlock text, LimitWindow? window, DateTimeOffset now)
+    {
+        if (window is null)
+        {
+            bar.Value = 0;
+            text.Text = "—";
+            return;
+        }
+        var left = window.LeftPercent(now);
+        bar.Value = left;
+        bar.Foreground = ClaudeUsageReader.LeftBrush(left);
+        text.Text = string.Format(Es, "{0:0}%", left);
+    }
+
+    private string UsageTip(ClaudeLimits? limits, DateTimeOffset now)
+    {
+        var lines = new List<string> { "Lo que queda de tus límites de Claude" };
+        AddReset(lines, "5 horas", limits?.FiveHour, now);
+        AddReset(lines, "Semana", limits?.Week, now);
+        if (limits is null) lines.Add("Aparecen cuando Claude Code responda.");
+        if (_usage is { } u)
+        {
+            lines.Add("");
+            lines.Add($"Semana: {ClaudeUsage.FormatTokens(u.Week.Tokens, Es)} tokens · {u.Week.Sessions} sesiones");
+            lines.Add($"Total: {ClaudeUsage.FormatTokens(u.Total.Tokens, Es)} tokens · {u.Total.Sessions} sesiones");
+            if (u.TopProjectToday is { } top) lines.Add($"Más usado hoy: {top}");
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static void AddReset(List<string> lines, string name, LimitWindow? window, DateTimeOffset now)
+    {
+        if (window is null) return;
+        var text = string.Format(Es, "{0}: queda {1:0} %", name, window.LeftPercent(now));
+        if (window.ResetsAt is { } at && at > now)
+        {
+            var local = at.ToLocalTime();
+            text += local.Date == now.ToLocalTime().Date
+                ? $", se renueva a las {local:HH:mm}"
+                : $", se renueva el {local.ToString("dddd", Es)} a las {local:HH:mm}";
+        }
+        lines.Add(text);
     }
 
     public void HideMenu()

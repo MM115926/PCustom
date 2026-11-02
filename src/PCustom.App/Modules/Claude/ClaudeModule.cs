@@ -41,7 +41,7 @@ public sealed class ClaudeModule : IWidgetModule
 
     // Usage is read only while the panel shows it: the transcripts are large.
     private readonly DispatcherTimer _usageTimer = new() { Interval = TimeSpan.FromSeconds(30) };
-    private readonly ClaudeUsageReader _usage = new();
+    private readonly ClaudeUsageReader _usage = ClaudeUsageReader.Shared;
     private bool _started;
     private bool _readingUsage;
 

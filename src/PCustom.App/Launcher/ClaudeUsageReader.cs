@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Windows.Media;
 using PCustom.App.Diagnostics;
 using PCustom.Core.Launcher;
 
@@ -22,6 +23,22 @@ internal sealed class ClaudeUsageReader
     private readonly Dictionary<string, string> _projectNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly UsageTally _tally = new();
     private readonly object _gate = new();
+
+    /// <summary>One reader for the panel and the launcher: the first pass over the history is costly.</summary>
+    public static ClaudeUsageReader Shared { get; } = new();
+
+    private static readonly Brush Plenty = Frozen(0xD9, 0x77, 0x57);
+    private static readonly Brush Low = Frozen(0xE5, 0x53, 0x4B);
+
+    /// <summary>Bar colour for the share of a limit left: Claude's orange, red when little is left.</summary>
+    public static Brush LeftBrush(double leftPercent) => leftPercent < 25 ? Low : Plenty;
+
+    private static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     public static string LimitsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "pcustom-limits.json");
