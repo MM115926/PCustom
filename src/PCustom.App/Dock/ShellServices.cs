@@ -17,7 +17,14 @@ namespace PCustom.App.Dock;
 /// </summary>
 internal sealed class ShellServices : IDisposable
 {
+    // ManagedShell 0.0.374 registers TasksService's "Windows" dependency property from an instance
+    // field initializer, so a second TasksService in one process throws ArgumentException. The
+    // window list is therefore created once per process and initialized/disposed per dock run
+    // (the same cycle ReloadTasks uses); only the tray part of ShellManager is recreated.
+    private static Tasks? s_tasks;
+
     private readonly HashSet<string> _promotedTrayPaths;
+    private readonly Tasks _tasks;
 
     public ShellServices()
     {
@@ -27,14 +34,16 @@ internal sealed class ShellServices : IDisposable
         ShellLogger.Log += OnShellLog;
 
         var config = ShellManager.DefaultShellConfig;
+        config.EnableTasksService = false;
         config.AutoStartTasksService = false;
         config.AutoStartTrayService = false;
-        config.TaskIconSize = IconSize.Large;
         Manager = new ShellManager(config);
+        _tasks = s_tasks ??= new Tasks(new TasksService(IconSize.Large));
 
         _promotedTrayPaths = ReadPromotedTrayPaths();
         ForgetStaleCloakHook();
-        Manager.Tasks.Initialize(true);
+        _tasks.Initialize(true);
+        ((INotifyCollectionChanged)_tasks.GroupedWindows).CollectionChanged += OnWindowsChanged;
         ((INotifyCollectionChanged)Manager.NotificationArea.TrayIcons).CollectionChanged += OnTrayIconsChanged;
         Manager.NotificationArea.Initialize();
         if (Manager.NotificationArea.IsFailed) Log.Info("dock: tray service failed to start");
@@ -46,17 +55,20 @@ internal sealed class ShellServices : IDisposable
     public NotificationArea Tray => Manager.NotificationArea;
 
     /// <summary>The live, taskbar-eligible windows (ManagedShell's filtered view).</summary>
-    public IEnumerable<ApplicationWindow> Windows => Manager.Tasks.GroupedWindows.Cast<ApplicationWindow>();
+    public IEnumerable<ApplicationWindow> Windows => _tasks.GroupedWindows.Cast<ApplicationWindow>();
 
-    public INotifyCollectionChanged WindowsChanged => (INotifyCollectionChanged)Manager.Tasks.GroupedWindows;
+    /// <summary>Raised while this instance is alive; the underlying list outlives it.</summary>
+    public event NotifyCollectionChangedEventHandler? WindowsChanged;
 
     /// <summary>Explorer restarted: drop and re-enumerate windows (stale File Explorer windows otherwise linger).</summary>
     public void ReloadTasks()
     {
-        Manager.Tasks.Dispose();
+        _tasks.Dispose();
         ForgetStaleCloakHook();
-        Manager.Tasks.Initialize(true);
+        _tasks.Initialize(true);
     }
+
+    private void OnWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => WindowsChanged?.Invoke(this, e);
 
     // TasksService keeps its cloak WinEvent hook in a static field that Dispose unhooks but does not
     // clear (ManagedShell 0.0.374), so a second Initialize in this process would skip re-hooking and
@@ -77,8 +89,11 @@ internal sealed class ShellServices : IDisposable
     public void Dispose()
     {
         ((INotifyCollectionChanged)Manager.NotificationArea.TrayIcons).CollectionChanged -= OnTrayIconsChanged;
+        ((INotifyCollectionChanged)_tasks.GroupedWindows).CollectionChanged -= OnWindowsChanged;
+        WindowsChanged = null;
         // Destroys our tray window and broadcasts TaskbarCreated, so apps re-add icons to explorer.
         Manager.Dispose();
+        _tasks.Dispose();
         ShellLogger.Log -= OnShellLog;
         Log.Info("dock: shell services stopped");
     }

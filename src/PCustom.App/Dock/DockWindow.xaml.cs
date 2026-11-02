@@ -78,15 +78,12 @@ public partial class DockWindow : Window
         TaskItems.ItemsSource = _items;
         TrayIcons.ItemsSource = services.Tray.PinnedIcons;
         OverflowIcons.ItemsSource = services.Tray.UnpinnedIcons;
-        services.WindowsChanged.CollectionChanged += (_, _) => QueueRefresh();
+        services.WindowsChanged += (_, _) => QueueRefresh();
         _timer.Tick += OnTick;
         _clockTimer.Tick += (_, _) => UpdateClock();
         SizeChanged += (_, _) => Reposition();
         DpiChanged += (_, _) => Reposition();
-        SystemParameters.StaticPropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(SystemParameters.WorkArea)) Reposition();
-        };
+        SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
         DockRoot.Opacity = 0;
         UpdateClock();
         Refresh();
@@ -136,8 +133,19 @@ public partial class DockWindow : Window
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();
+        // Static event: without this a closed dock stays alive and keeps repositioning a dead handle.
+        SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
+        _hwnd = IntPtr.Zero;
         base.OnClosed(e);
     }
+
+    private void OnSystemParameterChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.WorkArea)) Reposition();
+    }
+
+    /// <summary>Debug flag dock-restart: stop and start the dock inside this process.</summary>
+    public event Action? RestartRequested;
 
     // ---- hover / reveal -------------------------------------------------------------------------
 
@@ -302,6 +310,11 @@ public partial class DockWindow : Window
             OverflowRow.Visibility = OverflowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         }
         if (DebugFlags.Consume("dock-dump")) Dump();
+        if (DebugFlags.Consume("dock-restart"))
+        {
+            Log.Info("dock debug: restart");
+            RestartRequested?.Invoke();
+        }
     }
 
     // Counts, app ids and executable names only: never window or tray titles.

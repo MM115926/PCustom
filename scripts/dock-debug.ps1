@@ -3,6 +3,7 @@
 #   dock-show     one-shot: hold the dock revealed       dock-hide   one-shot: release it
 #   dock-overflow one-shot: toggle the tray overflow row dock-start  one-shot: open Start
 #   dock-dump     one-shot: log items and tray counts (no titles)
+#   dock-restart  one-shot: stop and start the dock inside the running process (settings off/on)
 param([Parameter(Mandatory)][string]$Flag, [switch]$Remove, [switch]$Unpackaged)
 $ErrorActionPreference = 'Stop'
 $plain = Join-Path $env:LOCALAPPDATA 'PCustom\debug'
