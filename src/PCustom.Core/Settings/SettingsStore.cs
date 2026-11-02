@@ -46,6 +46,7 @@ public sealed class SettingsStore
                 s.Launcher.Normalize();
                 s.Clock ??= new ClockSettings();
                 s.Clock.Normalize();
+                s.CollapsedSections ??= new List<string>();
                 return s;
             }
         }
