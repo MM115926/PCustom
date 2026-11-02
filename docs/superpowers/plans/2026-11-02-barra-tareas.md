@@ -3943,7 +3943,7 @@ The settings toggle needs a click; the stop paths are exercised from outside ins
 ```powershell
 $main = Get-CimInstance Win32_Process -Filter "Name='PCustom.App.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' }
 Stop-Process -Id $main.ProcessId -Force; Start-Sleep -Seconds 5
-powershell -ExecutionPolicy Bypass -File scripts	askbar-status.ps1
+powershell -ExecutionPolicy Bypass -File scripts\taskbar-status.ps1
 ```
 Expected: `process: none` (the watchdog exits after its parent), `shellTrayWndCount=1`, `visible=True`, `guard: none`; log `watchdog: done`. Apps re-add their tray icons to explorer (broadcast); check with `scripts\dock-shot.ps1 -Out "$env:TEMP	b.png" -Class Shell_TrayWnd`.
 
@@ -3964,8 +3964,12 @@ The first task that hides the native taskbar. Every drill ends with the taskbar 
 
 - [ ] **Step 1: Leave dry-run and start for real**
 
+The dock is off by default (Task 15), so turn it on first, with PCustom stopped:
+
 ```powershell
+Get-Process PCustom.App -ErrorAction SilentlyContinue | Stop-Process -Force
 powershell -ExecutionPolicy Bypass -File scripts\dock-debug.ps1 -Flag dock-dryrun -Remove
+powershell -ExecutionPolicy Bypass -File scripts\dock-enable.ps1
 Start-Process "shell:AppsFolder\PCustom_vv8hhyfc46ywj!App"; Start-Sleep -Seconds 6
 powershell -ExecutionPolicy Bypass -File scripts\taskbar-status.ps1
 ```
@@ -3976,14 +3980,13 @@ Expected: `visible=False abmState=1 shellTrayWndCount=2`, `guard: ...taskbar-gua
 ```powershell
 $main = Get-CimInstance Win32_Process -Filter "Name='PCustom.App.exe'" | Where-Object { $_.CommandLine -notmatch '--watchdog' }
 Stop-Process -Id $main.ProcessId -Force; Start-Sleep -Seconds 5
-powershell -ExecutionPolicy Bypass -File scripts	askbar-status.ps1
+powershell -ExecutionPolicy Bypass -File scripts\taskbar-status.ps1
 ```
-Expected: `visible=True abmState=0 shellTrayWndCount=1 guard: none process: none`; log `taskbar restore: state=0 guards=1 force=False broadcast=True` then `watchdog: done`.
+Expected: `visible=True abmState=0 shellTrayWndCount=1 guard: none process: none`; log `taskbar restore: state=0 guards=2 force=False broadcast=True` then `watchdog: done` (inside the package the plain `%LOCALAPPDATA%\PCustom` candidate is redirected to the same LocalCache file, so one guard counts twice).
 
 - [ ] **Step 2b: Window closed from outside restores (the in-process Stop path)**
 
-Start PCustom again (Step 1 command). Then send WM_CLOSE (no `/F`) to its windows: `taskkill /PID <main pid>`; wait 3 s; status. Expected: `visible=True abmState=0 shellTrayWndCount=1 guard: none`; log `dock: window closed externally, restoring the native taskbar`, `dock: shell services stopped`, `taskbar restore: state=0 guards=1 force=True broadcast=False`, `dock: stopped`. (The edge widget window may also close; the process can linger without windows because the app uses `OnExplicitShutdown` — phase-1 behavior, out of scope. Finish with `Get-Process PCustom.App | Stop-Process -Force` and `scripts
-estore-taskbar.ps1`.)
+Start PCustom again (Step 1 command). Then send WM_CLOSE (no `/F`) to its windows: `taskkill /PID <main pid>`; wait 3 s; status. `taskkill` closes only some of the process's top-level windows (observed: ManagedShell's own `Shell_TrayWnd` alone with the dock on; the widget's hidden owner window with the dock off), so each of them must lead to the same orderly exit. Expected: `visible=True abmState=0 shellTrayWndCount=1 guard: none process: none`; log `dock: tray window lost 0x... (hiding=True), restoring the native taskbar` (or `dock: window closed externally ...` / `exit requested: widget window closed externally`, depending on which window received WM_CLOSE), `dock: shell services stopped`, `taskbar restore: state=0 guards=... force=True broadcast=False`, `dock: stopped`, `exit requested: ...`, `exit`, then the watchdog's `watchdog: done`.
 
 - [ ] **Step 3: Kill both processes → next start restores**
 
@@ -3991,7 +3994,7 @@ Start again (Step 1), then `Get-Process PCustom.App | Stop-Process -Force`; chec
 
 - [ ] **Step 4: Explorer restart while the dock runs**
 
-Start PCustom; then `Stop-Process -Name explorer -Force` (Windows restarts it in ~2–5 s). Expected within 10 s: `visible=False abmState=1` with a **new** `explorerTray` handle, log `dock: TaskbarCreated`, `taskbar hidden: tray 0x<new>`, `dock: explorer restarted, reloading windows`. Then `scripts\restore-taskbar.ps1` and check `visible=True`.
+Start PCustom; then `Stop-Process -Name explorer -Force; Start-Sleep 3; Start-Process explorer.exe`. Windows does **not** restart explorer by itself after a forced kill on this machine (checked with PCustom stopped: no explorer after 15 s), so start it explicitly. Expected within 10 s: `visible=False abmState=1` with a **new** `explorerTray` handle, log `dock: TaskbarCreated`, `taskbar hidden: tray 0x<new>`, `dock: explorer restarted, reloading windows`. Then `scripts\restore-taskbar.ps1` and check `visible=True`.
 
 - [ ] **Step 5: Fullscreen vs maximized**
 
