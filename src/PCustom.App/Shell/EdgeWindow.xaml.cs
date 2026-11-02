@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -35,9 +36,11 @@ public partial class EdgeWindow : Window
     // strip itself; this band (cursor math only, no window) is what counts as hovering it.
     private const double HotZoneInward = 20;
     private const double HotZonePadding = 65;
-    // No dwell: a cursor that moved at most this much since the previous tick is resting and opens
+    // No dwell: a cursor slower than this (DIP per ms, i.e. 12 DIP per 16 ms) is resting and opens
     // the panel at once; a faster one is crossing onto the neighbouring monitor.
-    private const double RestThreshold = 12;
+    private const double RestSpeedDipPerMs = 0.75;
+    private const int ActiveIntervalMs = 16;
+    private const int HiddenIntervalMs = 400;
     private const double PanelWidth = 300;
     private const double PanelMaxHeightFraction = 0.7;
     private const int FullscreenCheckEveryTicks = 25;
@@ -57,7 +60,7 @@ public partial class EdgeWindow : Window
     private readonly SettingsStore _store;
     private readonly AppSettings _settings;
     private readonly HoverController _hover = new(TimeSpan.Zero, TimeSpan.FromMilliseconds(400));
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(ActiveIntervalMs) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DragGesture _drag = new(DragThresholdPx);
     private IntPtr _hwnd;
@@ -66,6 +69,9 @@ public partial class EdgeWindow : Window
     private bool _settingsOpen;
     private bool _near;
     private Native.POINT? _lastCursor;
+    private TimeSpan _lastTick;
+    // Handle rect when the press began; a cancelled drag puts the handle back here.
+    private PixelRect _dragStartRect;
     // Collapsed window rect, kept while the panel is shown so the hot zone still counts as hovering.
     private PixelRect _stripRect;
     private readonly TranslateTransform _slide = new();
@@ -113,14 +119,11 @@ public partial class EdgeWindow : Window
         Scroller.ScrollChanged += (_, e) =>
         {
             if (e.ExtentHeightChange != 0 && _panelSettled) LayoutExpanded();
+            UpdateGearMargin();
         };
         // WPF has already applied the rect WndProc handed it; this settles the final layout once the
         // new DPI is in effect (it also covers a scale change of the monitor the window is on).
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(AfterDpiChange, DispatcherPriority.Background);
-        SystemParameters.StaticPropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(SystemParameters.WorkArea)) Relayout();
-        };
         Strip.MouseLeftButtonDown += OnHandleDown;
         Strip.MouseMove += OnHandleMove;
         Strip.MouseLeftButtonUp += OnHandleUp;
@@ -175,14 +178,18 @@ public partial class EdgeWindow : Window
 
     private void OnTick(object? sender, EventArgs e)
     {
-        if (++_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
+        // While hidden the timer is slow, so every tick checks whether fullscreen ended.
+        if (_fullscreenHidden || ++_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
         if (_fullscreenHidden || _moveMode) return;
 
         Native.GetCursorPos(out var p);
         Native.GetWindowRect(_hwnd, out var r);
         var scale = _monitor.Scale;
+        var now = _clock.Elapsed;
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
+        var speed = PointerSpeed.PxPerMs(moved, now - _lastTick);
         _lastCursor = p;
+        _lastTick = now;
         var window = new PixelRect(r.Left, r.Top, r.Right, r.Bottom);
         var panelShown = _hover.State == HoverState.Expanded || _closing;
         if (!panelShown) _stripRect = window;
@@ -195,7 +202,7 @@ public partial class EdgeWindow : Window
             else _hoverSuppressed = false;
         }
         if (!panelShown) SetNear(inside);
-        if (!_hover.Update(inside, moved, RestThreshold * scale, _clock.Elapsed)) return;
+        if (!_hover.Update(inside, speed, RestSpeedDipPerMs * scale, now)) return;
         if (_hover.State == HoverState.Expanded) Expand();
         else Collapse();
     }
@@ -220,9 +227,11 @@ public partial class EdgeWindow : Window
             _hover.ForceCollapse();
             FinishCollapse();
             Hide();
+            _timer.Interval = TimeSpan.FromMilliseconds(HiddenIntervalMs);
         }
         else
         {
+            _timer.Interval = TimeSpan.FromMilliseconds(ActiveIntervalMs);
             Show();
         }
     }
@@ -416,6 +425,7 @@ public partial class EdgeWindow : Window
     {
         if (_drag.IsActive) return;
         RefreshMonitors();
+        _stripRect = EdgePlacement.StripRect(_monitor, _settings.Edge, _settings.Offset, StripThickness, StripLength);
         if (_closing) FinishCollapse();
         else if (_hover.State == HoverState.Expanded)
         {
@@ -501,10 +511,10 @@ public partial class EdgeWindow : Window
     {
         _moveMode = false;
         _hoverSuppressed = true;
-        _store.Save(_settings);
         LayoutCollapsed();
         UpdateStrip();
         Log.Info("move mode off");
+        TrySave();
     }
 
     private void OnHandleDown(object sender, MouseButtonEventArgs e)
@@ -512,14 +522,24 @@ public partial class EdgeWindow : Window
         if (!_moveMode) return;
         Native.GetCursorPos(out var p);
         Native.GetWindowRect(_hwnd, out var r);
-        _drag.Begin(new PixelPoint(p.X, p.Y), new PixelRect(r.Left, r.Top, r.Right, r.Bottom));
-        Strip.CaptureMouse();
+        _dragStartRect = new PixelRect(r.Left, r.Top, r.Right, r.Bottom);
+        _drag.Begin(new PixelPoint(p.X, p.Y), _dragStartRect);
+        if (!Strip.CaptureMouse())
+        {
+            _drag.Cancel();
+            return;
+        }
         e.Handled = true;
     }
 
     private void OnHandleMove(object sender, MouseEventArgs e)
     {
         if (!_drag.IsActive) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            CancelDrag();
+            return;
+        }
         Native.GetCursorPos(out var c);
         var p = new PixelPoint(c.X, c.Y);
         if (!_drag.Move(p)) return;
@@ -528,6 +548,16 @@ public partial class EdgeWindow : Window
         var thick = Math.Max(1, (int)Math.Round(HandleThickness * scale));
         var length = Math.Max(1, (int)Math.Round(HandleLength * scale));
         Place(AlongVertical ? _drag.HandleAt(p, thick, length) : _drag.HandleAt(p, length, thick));
+    }
+
+    // The button is no longer down but no release reached us: put the handle back, save nothing.
+    private void CancelDrag()
+    {
+        var wasDragging = _drag.IsDragging;
+        _drag.Cancel();
+        Strip.ReleaseMouseCapture();
+        if (wasDragging) Place(_dragStartRect);
+        Log.Info("drag cancelled");
     }
 
     private void OnHandleUp(object sender, MouseButtonEventArgs e)
@@ -561,10 +591,10 @@ public partial class EdgeWindow : Window
         _settings.Monitor = monitor.DeviceName;
         _settings.Edge = edge;
         _settings.Offset = offset;
-        _store.Save(_settings);
         _monitor = monitor;
         LayoutCollapsed();
         Log.Info(FormattableString.Invariant($"placed on {monitor.DeviceName} {edge} offset={offset:F3}"));
+        TrySave();
     }
 
     private void UpdateStrip()
@@ -619,10 +649,33 @@ public partial class EdgeWindow : Window
 
     private void OnSettingsChanged()
     {
-        _store.Save(_settings);
         RebuildModules();
         _ = StartupRegistration.ApplyAsync(_settings.LaunchAtStartup);
         Relayout();
+        TrySave();
+    }
+
+    // A failed write (e.g. an antivirus holding the temp file) must not leave the window half-updated.
+    private void TrySave()
+    {
+        try
+        {
+            _store.Save(_settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("settings save", ex);
+        }
+    }
+
+    // The gear sits left of the vertical scrollbar when content overflows, not on top of it.
+    private void UpdateGearMargin()
+    {
+        var bar = Scroller.Template?.FindName("PART_VerticalScrollBar", Scroller) as FrameworkElement;
+        var barWidth = Scroller.ComputedVerticalScrollBarVisibility == Visibility.Visible
+            ? (bar is { ActualWidth: > 0 } ? bar.ActualWidth : SystemParameters.VerticalScrollBarWidth)
+            : 0;
+        GearButton.Margin = new Thickness(0, -2, -6 + barWidth, 0);
     }
 
     // The handle must not read as the WhatsApp green, so it takes the Windows accent color.
