@@ -79,6 +79,38 @@
                         <TextBlock Text="Spotify" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
+
+                <!-- Claude Code at a glance: plan use left (battery-like bars) and today's tokens. -->
+                <Border x:Name="UsageFooter" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0"
+                        Margin="4,6,4,0" Padding="2,7,2,1" Background="Transparent" Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <DockPanel>
+                                <TextBlock Text="5h" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,0,5,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="FiveHourLeft" DockPanel.Dock="Right" FontSize="10" Margin="5,0,0,0"
+                                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Text="—"/>
+                                <ProgressBar x:Name="FiveHourBar" Style="{StaticResource ThinBar}" Height="3"
+                                             VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Grid.Column="2">
+                                <TextBlock Text="Sem" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,0,5,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="WeekLeft" DockPanel.Dock="Right" FontSize="10" Margin="5,0,0,0"
+                                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Text="—"/>
+                                <ProgressBar x:Name="WeekBar" Style="{StaticResource ThinBar}" Height="3"
+                                             VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Grid>
+                        <TextBlock x:Name="UsageToday" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,5,0,0"
+                                   TextTrimming="CharacterEllipsis" Text="Hoy …"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
 
