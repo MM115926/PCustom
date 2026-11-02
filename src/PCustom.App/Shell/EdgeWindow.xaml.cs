@@ -35,8 +35,10 @@ public partial class EdgeWindow : Window
     private const double PanelWidth = 300;
     private const int FullscreenCheckEveryTicks = 25;
     private const double SlideOffset = 28;
-    private static readonly Duration OpenDuration = TimeSpan.FromMilliseconds(220);
-    private static readonly Duration CloseDuration = TimeSpan.FromMilliseconds(150);
+    private static readonly Duration SurfaceOpenDuration = TimeSpan.FromMilliseconds(200);
+    private static readonly Duration ContentInDuration = TimeSpan.FromMilliseconds(140);
+    private static readonly Duration ContentOutDuration = TimeSpan.FromMilliseconds(90);
+    private static readonly Duration SurfaceCloseDuration = TimeSpan.FromMilliseconds(150);
 
     private static readonly Brush IdleBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
     private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
@@ -57,10 +59,19 @@ public partial class EdgeWindow : Window
     // Collapsed window rect, kept while the panel is shown so the hot zone still counts as hovering.
     private PixelRect _stripRect;
     private readonly TranslateTransform _slide = new();
-    // True while the close animation runs: hover is already Collapsed but the window keeps its
-    // expanded size until the animation completes.
+    // True while the close animation runs: hover is already Collapsed but the window is still
+    // shrinking toward the strip.
     private bool _closing;
-    private int _animationGeneration;
+    // Surface animation. The accent acrylic covers the whole window, so the window itself grows out
+    // of the screen edge; WPF animations cannot drive the HWND size, so it is stepped per frame.
+    private bool _surfaceAnimating;
+    private double _surfaceFrom;
+    private double _surfaceTo;
+    private TimeSpan _surfaceStart;
+    private TimeSpan _surfaceDuration;
+    private IEasingFunction _surfaceEase = new CubicEase();
+    private Action? _surfaceDone;
+    private double _surfaceWidth = StripWidth;
 
     public EdgeWindow(ModuleHost host, SettingsStore store, AppSettings settings)
     {
@@ -189,63 +200,124 @@ public partial class EdgeWindow : Window
     private void Expand()
     {
         _near = false;
+        // WPF presents no new content while the window is resized every frame, so the surface grows
+        // first and the content fades in once it has settled (and fades out before it shrinks).
+        var contentDelay = _surfaceWidth >= PanelWidth ? TimeSpan.Zero : SurfaceOpenDuration.TimeSpan;
         if (_closing)
         {
-            // Re-entered while closing: the window still has its expanded layout, reverse in place.
+            // Re-entered while closing: grow back from the current width.
             _closing = false;
-            AnimatePanel(0, 1, OpenDuration, EasingMode.EaseOut, onCompleted: null);
-            return;
         }
-        Strip.Visibility = Visibility.Collapsed;
-        StopPanelAnimations(ClosedOffset, 0);
-        PanelRoot.Visibility = Visibility.Visible;
-        LayoutExpanded();
-        Backdrop.SetCorners(_hwnd, Backdrop.CornerRound);
-        AnimatePanel(0, 1, OpenDuration, EasingMode.EaseOut, onCompleted: null);
+        else
+        {
+            Strip.Visibility = Visibility.Collapsed;
+            StopPanelAnimations(ClosedOffset, 0);
+            PanelRoot.Width = PanelWidth;
+            PanelRoot.HorizontalAlignment = _settings.Edge == EdgeSide.Right
+                ? HorizontalAlignment.Right
+                : HorizontalAlignment.Left;
+            PanelRoot.Visibility = Visibility.Visible;
+            // Final height and top first, at the strip's width; then only the width animates.
+            var wa = SystemParameters.WorkArea;
+            MaxHeight = wa.Height * 0.7;
+            SizeToContent = SizeToContent.Height;
+            UpdateLayout();
+            ClampTop();
+            Native.GetWindowRect(_hwnd, out var r);
+            _surfaceWidth = (r.Right - r.Left) / VisualTreeHelper.GetDpi(this).DpiScaleX;
+            Backdrop.SetCorners(_hwnd, Backdrop.CornerRound);
+        }
+        AnimateSurface(PanelWidth, SurfaceOpenDuration, EasingMode.EaseOut, TimeSpan.Zero, onCompleted: LayoutExpanded);
+        AnimatePanel(0, 1, ContentInDuration, EasingMode.EaseOut, contentDelay);
     }
 
     private void Collapse()
     {
         if (_closing) return;
         _closing = true;
-        AnimatePanel(ClosedOffset, 0, CloseDuration, EasingMode.EaseIn, onCompleted: FinishCollapse);
+        AnimatePanel(ClosedOffset, 0, ContentOutDuration, EasingMode.EaseIn, TimeSpan.Zero);
+        AnimateSurface(StripWidth, SurfaceCloseDuration, EasingMode.EaseIn, ContentOutDuration.TimeSpan,
+            onCompleted: FinishCollapse);
     }
 
     private void FinishCollapse()
     {
         _closing = false;
+        StopSurfaceAnimation();
         StopPanelAnimations(ClosedOffset, 0);
         PanelRoot.Visibility = Visibility.Collapsed;
         Strip.Visibility = Visibility.Visible;
         if (_settingsOpen) ToggleSettings();
         LayoutCollapsed();
+        _surfaceWidth = StripWidth;
         if (_hwnd != IntPtr.Zero) Backdrop.SetCorners(_hwnd, Backdrop.CornerRoundSmall);
     }
 
     private double ClosedOffset => _settings.Edge == EdgeSide.Right ? SlideOffset : -SlideOffset;
 
     // Starts from the current animated values, so reversing mid-animation does not jump.
-    private void AnimatePanel(double x, double opacity, Duration duration, EasingMode mode, Action? onCompleted)
+    private void AnimatePanel(double x, double opacity, Duration duration, EasingMode mode, TimeSpan delay)
     {
-        var generation = ++_animationGeneration;
         var ease = new CubicEase { EasingMode = mode };
-        var fade = new DoubleAnimation(opacity, duration) { EasingFunction = ease };
-        if (onCompleted is not null)
-        {
-            // A newer animation (re-entry) supersedes this one; its completion must not shrink the window.
-            fade.Completed += (_, _) => { if (generation == _animationGeneration) onCompleted(); };
-        }
-        _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, duration) { EasingFunction = ease });
-        PanelRoot.BeginAnimation(OpacityProperty, fade);
+        _slide.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(x, duration) { EasingFunction = ease, BeginTime = delay });
+        PanelRoot.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(opacity, duration) { EasingFunction = ease, BeginTime = delay });
     }
 
     private void StopPanelAnimations(double x, double opacity)
     {
-        ++_animationGeneration;
         _slide.BeginAnimation(TranslateTransform.XProperty, null);
         PanelRoot.BeginAnimation(OpacityProperty, null);
         _slide.X = x;
         PanelRoot.Opacity = opacity;
+    }
+
+    // Animates the window width (DIP) from its current value after a delay. A newer call replaces
+    // the pending one, including its completion.
+    private void AnimateSurface(double toWidth, Duration duration, EasingMode mode, TimeSpan delay,
+        Action onCompleted)
+    {
+        _surfaceFrom = _surfaceWidth;
+        _surfaceTo = toWidth;
+        _surfaceStart = _clock.Elapsed + delay;
+        _surfaceDuration = duration.TimeSpan;
+        _surfaceEase = new CubicEase { EasingMode = mode };
+        _surfaceDone = onCompleted;
+        if (_surfaceAnimating) return;
+        _surfaceAnimating = true;
+        CompositionTarget.Rendering += OnSurfaceFrame;
+    }
+
+    private void StopSurfaceAnimation()
+    {
+        _surfaceDone = null;
+        if (!_surfaceAnimating) return;
+        _surfaceAnimating = false;
+        CompositionTarget.Rendering -= OnSurfaceFrame;
+    }
+
+    private void OnSurfaceFrame(object? sender, EventArgs e)
+    {
+        var t = Math.Clamp((_clock.Elapsed - _surfaceStart) / _surfaceDuration, 0, 1);
+        SetSurfaceWidth(_surfaceFrom + (_surfaceTo - _surfaceFrom) * _surfaceEase.Ease(t));
+        if (t < 1) return;
+        var done = _surfaceDone;
+        StopSurfaceAnimation();
+        done?.Invoke();
+    }
+
+    // One SetWindowPos moving the inner edge only, so the window never extends past the screen edge
+    // onto a neighbouring monitor (separate Left and Width sets would, for a frame).
+    private void SetSurfaceWidth(double width)
+    {
+        _surfaceWidth = width;
+        Native.GetWindowRect(_hwnd, out var r);
+        var px = Math.Max(1, (int)Math.Round(width * VisualTreeHelper.GetDpi(this).DpiScaleX));
+        if (px == r.Right - r.Left) return;
+        var x = _settings.Edge == EdgeSide.Right ? r.Right - px : r.Left;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, x, r.Top, px, r.Bottom - r.Top,
+            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
     }
 
     private void Relayout()
