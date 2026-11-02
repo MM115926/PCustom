@@ -16,4 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\PCustom.Core\PCustom.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ManagedShell" Version="0.0.374" />
+  </ItemGroup>
 </Project>
