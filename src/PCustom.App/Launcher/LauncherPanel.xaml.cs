@@ -282,6 +282,7 @@ public partial class LauncherPanel : Window
     {
         e.Handled = handled;
         if ((sender as FrameworkElement)?.DataContext is not ProjectVm vm) return;
+        Log.Info($"launcher: project {open.Method.Name} {vm.Cwd}");
         open(vm.Cwd);
         HideMenu();
     }
