@@ -18,6 +18,7 @@ internal static class TaskbarNative
     public static readonly IntPtr HWND_BROADCAST = (IntPtr)0xFFFF;
     public const int VK_LBUTTON = 0x01;
     public const int VK_RBUTTON = 0x02;
+    public const int VK_MBUTTON = 0x04;
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);

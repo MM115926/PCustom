@@ -79,6 +79,7 @@ public partial class DockWindow : Window
     private bool _keyHold;
     private IntPtr _keyHoldForeground;
     private ContextMenu? _openMenu;
+    private bool _buttonWasDown;
 
     public IntPtr MonitorHandle => _monitor;
     private PixelRect _trayHost;
@@ -205,8 +206,9 @@ public partial class DockWindow : Window
         var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)
             || (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
         if (_ticks % ShellFlyoutCheckEveryTicks == 0) _shellFlyoutOpen = ShellFlyoutOpen();
-        CloseMenuOnOutsideClick(p, shown, monitor);
-        UpdateKeyHold(p, shown, monitor);
+        HideOnOutsideClick(p, shown, monitor);
+        shown = _hover.State == HoverState.Expanded;
+        UpdateKeyHold();
         var hold = _debugHold || _shellFlyoutOpen
             || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
         // Shown by the Windows key: no resting-pointer requirement, the cursor may be anywhere.
@@ -678,14 +680,19 @@ public partial class DockWindow : Window
         _menuOpen = false;
     }
 
-    private void CloseMenuOnOutsideClick(Native.POINT p, bool shown, PixelRect monitor)
+    // A mouse button going down outside the shown dock and its menu hides both at once, like
+    // Escape and the Windows key (the hover grace would otherwise keep it up for a moment).
+    private void HideOnOutsideClick(Native.POINT p, bool shown, PixelRect monitor)
     {
-        if (_openMenu is not { IsOpen: true } menu) return;
-        var clicked = (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_LBUTTON) & 0x8000) != 0
-            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_RBUTTON) & 0x8000) != 0;
-        if (!clicked || menu.IsMouseOver) return;
-        if (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor)) return;
-        CloseMenu();
+        var down = (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_LBUTTON) & 0x8000) != 0
+            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_RBUTTON) & 0x8000) != 0
+            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_MBUTTON) & 0x8000) != 0;
+        var pressed = down && !_buttonWasDown;
+        _buttonWasDown = down;
+        if (!pressed || !shown) return;
+        if (_openMenu is { IsOpen: true, IsMouseOver: true }) return;
+        if (DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor)) return;
+        HideNow();
     }
 
     /// <summary>Windows key tapped: shown dock → hide it (and its menu); hidden → show it until the
@@ -719,14 +726,12 @@ public partial class DockWindow : Window
         Conceal();
     }
 
-    private void UpdateKeyHold(Native.POINT p, bool shown, PixelRect monitor)
+    // Outside clicks are handled by HideOnOutsideClick; another window coming to the front (an app
+    // started from the dock, Alt+Tab) ends the key hold and the dock hides after the hover grace.
+    private void UpdateKeyHold()
     {
-        if (!_keyHold) return;
-        if (_menuOpen) return; // the power menu was opened from the dock: keep it up under the menu
-        var outside = !(shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
-        var clicked = (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_LBUTTON) & 0x8000) != 0
-            || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_RBUTTON) & 0x8000) != 0;
-        if ((clicked && outside) || Native.GetForegroundWindow() != _keyHoldForeground) _keyHold = false;
+        if (!_keyHold || _menuOpen) return;
+        if (Native.GetForegroundWindow() != _keyHoldForeground) _keyHold = false;
     }
 
     private void OnClockClick(object sender, RoutedEventArgs e) => ShellHelper.ShowNotificationCenter();
