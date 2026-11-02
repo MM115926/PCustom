@@ -34,9 +34,11 @@ public partial class DockWindow : Window
     private const double RestThresholdDip = 12;
     private const int FullscreenCheckEveryTicks = 25;
     private const int DebugCheckEveryTicks = 30;
-    private const int ShellFlyoutCheckEveryTicks = 4;
-    // Start sits this much higher than where Windows puts it for its own 48 DIP taskbar.
-    private const double StartLiftDip = 10;
+    private const int ShellFlyoutCheckEveryTicks = 1; // Start is lifted on the first frame it is seen
+    // Start's menu edge sits StartGapDip above the dock (Windows' own gap above its taskbar); the
+    // menu is drawn StartInsetDip above its host window's bottom (measured on a screenshot).
+    private const double StartGapDip = 12;
+    private const double StartInsetDip = 6;
     private enum ShellHost { None, Start, Flyout }
     private static readonly Dictionary<string, ShellHost> ShellHosts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -241,8 +243,11 @@ public partial class DockWindow : Window
     {
         Native.GetWindowRect(start, out var r);
         var (monitor, _) = ForegroundReader.Of(_monitor);
-        var lift = (int)Math.Round(StartLiftDip * VisualTreeHelper.GetDpi(this).DpiScaleX);
-        var dy = monitor.Bottom - lift - r.Bottom;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        // With the native taskbar on auto-hide, Windows leaves no taskbar band: the menu is drawn
+        // StartInsetDip above the window's bottom. Put that edge StartGapDip above the shown dock.
+        var target = CurrentRect(1).Top - (int)Math.Round((StartGapDip - StartInsetDip) * scale);
+        var dy = target - r.Bottom;
         if (dy == 0) return;
         Native.SetWindowPos(start, IntPtr.Zero, r.Left, r.Top + dy, 0, 0,
             Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
