@@ -113,6 +113,16 @@ public class LauncherTests
     }
 
     [Fact]
+    public void Clock_normalize_repairs_out_of_range_values()
+    {
+        var s = new ClockSettings { X = double.PositiveInfinity, Y = -2, Size = 3 };
+        s.Normalize();
+        Assert.Equal(0.5, s.X);
+        Assert.Equal(0, s.Y);
+        Assert.Equal(ClockSettings.MinSize, s.Size);
+    }
+
+    [Fact]
     public void Recent_reads_newest_transcripts_skips_subagents_and_keeps_pinned_older_ones()
     {
         var root = Path.Combine(Path.GetTempPath(), "pcustom-claude-" + Guid.NewGuid().ToString("N"));

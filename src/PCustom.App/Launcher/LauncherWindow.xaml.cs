@@ -26,7 +26,6 @@ public partial class LauncherWindow : Window
     private const double PressScale = 0.88;
     private const double SizeStep = 2;
     private const int DragThresholdPx = 4;
-    private const uint SwpNoSize = 0x0001;
     // Same rest threshold and close grace as the edge strip (EdgeWindow).
     private const double RestSpeedDipPerMs = 0.75;
     // The square is small: a little margin around it still counts as resting on it.
@@ -133,43 +132,23 @@ public partial class LauncherWindow : Window
         Width = Height = Math.Ceiling(s * RoomFactor);
     }
 
+    // Only the square must stay on screen; the transparent room around it may hang over the edge.
     private void Place()
     {
-        if (_hwnd == IntPtr.Zero || _pressed) return;
-        var monitors = Monitors.Enumerate();
-        if (monitors.Count == 0) return;
-        var m = EdgePlacement.ResolveMonitor(_settings.Monitor, monitors);
-        var wa = m.WorkArea;
-        Native.GetWindowRect(_hwnd, out var r);
-        var w = r.Right - r.Left;
-        var h = r.Bottom - r.Top;
-        // Only the square must stay on screen; the transparent room around it may hang over the edge.
-        var half = (int)Math.Ceiling(_settings.Size * m.Scale / 2);
-        var cx = Math.Clamp(wa.Left + (int)Math.Round(_settings.X * (wa.Right - wa.Left)), wa.Left + half, wa.Right - half);
-        var cy = Math.Clamp(wa.Top + (int)Math.Round(_settings.Y * (wa.Bottom - wa.Top)), wa.Top + half, wa.Bottom - half);
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, cx - w / 2, cy - h / 2, 0, 0,
-            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
+        if (_pressed) return;
+        FloatingPlacement.Place(_hwnd, _settings, scale =>
+        {
+            var half = (int)Math.Ceiling(_settings.Size * scale / 2);
+            return (half, half);
+        });
     }
 
     private void SaveCenter()
     {
-        Native.GetWindowRect(_hwnd, out var r);
-        var center = new PixelPoint((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
-        var monitors = Monitors.Enumerate();
-        if (monitors.Count == 0) return;
-        var m = monitors.FirstOrDefault(a => Contains(a.WorkArea, center))
-            ?? EdgePlacement.ResolveMonitor(null, monitors);
-        var wa = m.WorkArea;
-        _settings.Monitor = m.DeviceName;
-        _settings.X = Math.Clamp((center.X - wa.Left) / (double)Math.Max(1, wa.Right - wa.Left), 0, 1);
-        _settings.Y = Math.Clamp((center.Y - wa.Top) / (double)Math.Max(1, wa.Bottom - wa.Top), 0, 1);
-        Log.Info(FormattableString.Invariant($"launcher placed on {m.DeviceName} x={_settings.X:F3} y={_settings.Y:F3}"));
+        FloatingPlacement.SaveCenter(_hwnd, _settings, "launcher");
         _save();
         Place();
     }
-
-    private static bool Contains(PixelRect r, PixelPoint p) =>
-        p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
 
     /// <summary>Screen rect of the square itself, in physical pixels.</summary>
     internal PixelRect SquareRect()
@@ -246,8 +225,7 @@ public partial class LauncherWindow : Window
             _panel.HideMenu();
             AnimateScale(NearScale);
         }
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, _pressRect.Left + dx, _pressRect.Top + dy, 0, 0,
-            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
+        FloatingPlacement.MoveTo(_hwnd, _pressRect.Left + dx, _pressRect.Top + dy);
     }
 
     private void OnUp(object sender, MouseButtonEventArgs e)

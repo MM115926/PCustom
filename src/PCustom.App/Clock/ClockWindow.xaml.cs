@@ -1,0 +1,275 @@
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
+using PCustom.App.Shell;
+using PCustom.Core.Settings;
+using PCustom.Core.Shell;
+
+namespace PCustom.App.Clock;
+
+/// <summary>
+/// Floating clock with hours, minutes and seconds. Dragged anywhere on any monitor; the mouse
+/// wheel changes its size. Hidden while a fullscreen app runs on its monitor.
+/// </summary>
+public partial class ClockWindow : Window
+{
+    private const string Format = "HH:mm:ss";
+    private const double SizeStep = 4;
+    private const int DragThresholdPx = 4;
+    private const string FallbackFont = "Bahnschrift";
+    private static readonly Duration HoverDuration = TimeSpan.FromMilliseconds(120);
+    private static readonly Color IdleFill = Color.FromArgb(0x80, 0x20, 0x20, 0x24);
+    private static readonly Color HoverFill = Color.FromArgb(0xB3, 0x20, 0x20, 0x24);
+    private static readonly Brush TextBrush = Frozen(Color.FromRgb(0xF3, 0xF3, 0xF3));
+
+    private readonly ClockSettings _settings;
+    private readonly Action _save;
+    private readonly FontFamily _font = ResolveFont();
+    private readonly DispatcherTimer _tick = new(DispatcherPriority.Render);
+    private readonly DispatcherTimer _fullscreenTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly SolidColorBrush _fill = new(IdleFill);
+    private readonly List<TextBlock> _cells = new();
+    private IntPtr _hwnd;
+    private bool _fullscreenHidden;
+    private bool _pressed;
+    private bool _dragging;
+    private Native.POINT _pressCursor;
+    private Native.RECT _pressRect;
+
+    internal ClockWindow(ClockSettings settings, Action save)
+    {
+        InitializeComponent();
+        _settings = settings;
+        _save = save;
+        Card.Background = _fill;
+        Log.Info($"clock: font {_font.Source}");
+        BuildCells();
+        UpdateTime();
+
+        _tick.Tick += (_, _) => UpdateTime();
+        _fullscreenTimer.Tick += (_, _) => UpdateFullscreen();
+        Card.MouseEnter += (_, _) => AnimateFill(HoverFill);
+        Card.MouseLeave += (_, _) =>
+        {
+            if (!_pressed) AnimateFill(IdleFill);
+        };
+        Card.MouseLeftButtonDown += OnDown;
+        Card.MouseMove += OnMove;
+        Card.MouseLeftButtonUp += OnUp;
+        Card.LostMouseCapture += (_, _) => EndPress();
+        Card.MouseWheel += OnWheel;
+        // SizeToContent: a new size (wheel, scale change) grows from the top-left; center it again.
+        SizeChanged += (_, _) => Dispatcher.InvokeAsync(Place, DispatcherPriority.Background);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwnd = new WindowInteropHelper(this).Handle;
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
+            (IntPtr)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+        HwndSource.FromHwnd(_hwnd)!.AddHook(WndProc);
+        Place();
+        _tick.Start();
+        _fullscreenTimer.Start();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _tick.Stop();
+        _fullscreenTimer.Stop();
+        base.OnClosed(e);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case Native.WM_MOUSEACTIVATE:
+                handled = true;
+                return (IntPtr)Native.MA_NOACTIVATE;
+            case Native.WM_DISPLAYCHANGE:
+                Dispatcher.InvokeAsync(Place);
+                break;
+            case Native.WM_SETTINGCHANGE when wParam == Native.SPI_SETWORKAREA:
+                Dispatcher.InvokeAsync(Place);
+                break;
+        }
+        return IntPtr.Zero;
+    }
+
+    // ---- Time ----
+
+    // Every digit cell is as wide as the widest digit; separators get their own width.
+    private void BuildCells()
+    {
+        var size = _settings.Size;
+        var typeface = new Typeface(_font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        double Advance(string s) => new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, size, Brushes.White, 1.0).WidthIncludingTrailingWhitespace;
+        var digitWidth = Math.Ceiling("0123456789".Max(c => Advance(c.ToString())));
+        var colonWidth = Math.Ceiling(Advance(":") + size * 0.08);
+
+        Cells.Children.Clear();
+        _cells.Clear();
+        foreach (var c in Format)
+        {
+            var cell = new TextBlock
+            {
+                FontFamily = _font,
+                FontSize = size,
+                Foreground = TextBrush,
+                TextAlignment = TextAlignment.Center,
+                Width = c == ':' ? colonWidth : digitWidth,
+                Text = c == ':' ? ":" : "0",
+            };
+            _cells.Add(cell);
+            Cells.Children.Add(cell);
+        }
+        Card.CornerRadius = new CornerRadius(Math.Round(size * 0.35));
+        Card.Padding = new Thickness(Math.Round(size * 0.5), Math.Round(size * 0.15),
+            Math.Round(size * 0.5), Math.Round(size * 0.2));
+    }
+
+    private void UpdateTime()
+    {
+        var now = DateTime.Now;
+        var text = now.ToString(Format, CultureInfo.InvariantCulture);
+        for (var i = 0; i < _cells.Count && i < text.Length; i++)
+        {
+            var s = text[i].ToString();
+            if (_cells[i].Text != s) _cells[i].Text = s;
+        }
+        // Wake just after the next whole second, so the seconds change on time.
+        _tick.Interval = TimeSpan.FromMilliseconds(1000 - now.Millisecond + 5);
+    }
+
+    // Nexora (installed for this user) when present: Anurati, the requested look, has no digits.
+    private static FontFamily ResolveFont()
+    {
+        var dirs = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Fonts"),
+            Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+        };
+        foreach (var dir in dirs)
+        {
+            if (!Directory.Exists(dir)) continue;
+            var file = Directory.EnumerateFiles(dir, "Nexora*").FirstOrDefault();
+            if (file is null) continue;
+            var folder = new Uri(Path.GetDirectoryName(file)! + Path.DirectorySeparatorChar);
+            return new FontFamily(folder, "./#Nexora, " + FallbackFont);
+        }
+        return new FontFamily(FallbackFont);
+    }
+
+    // ---- Placement, drag and size ----
+
+    private void Place()
+    {
+        if (_pressed || _hwnd == IntPtr.Zero) return;
+        FloatingPlacement.Place(_hwnd, _settings, _ =>
+        {
+            Native.GetWindowRect(_hwnd, out var r);
+            return ((r.Right - r.Left) / 2, (r.Bottom - r.Top) / 2);
+        });
+    }
+
+    private void OnDown(object sender, MouseButtonEventArgs e)
+    {
+        Native.GetCursorPos(out _pressCursor);
+        Native.GetWindowRect(_hwnd, out _pressRect);
+        if (!Card.CaptureMouse()) return;
+        _pressed = true;
+        _dragging = false;
+        e.Handled = true;
+    }
+
+    private void OnMove(object sender, MouseEventArgs e)
+    {
+        if (!_pressed) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndPress();
+            return;
+        }
+        Native.GetCursorPos(out var c);
+        var dx = c.X - _pressCursor.X;
+        var dy = c.Y - _pressCursor.Y;
+        if (!_dragging && Math.Abs(dx) < DragThresholdPx && Math.Abs(dy) < DragThresholdPx) return;
+        _dragging = true;
+        FloatingPlacement.MoveTo(_hwnd, _pressRect.Left + dx, _pressRect.Top + dy);
+    }
+
+    private void OnUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_pressed) return;
+        e.Handled = true;
+        EndPress();
+    }
+
+    // Also reached from LostMouseCapture, which ReleaseMouseCapture raises: _pressed is cleared first.
+    private void EndPress()
+    {
+        if (!_pressed) return;
+        var dragged = _dragging;
+        _pressed = false;
+        _dragging = false;
+        Card.ReleaseMouseCapture();
+        if (!Card.IsMouseOver) AnimateFill(IdleFill);
+        if (!dragged) return;
+        FloatingPlacement.SaveCenter(_hwnd, _settings, "clock");
+        _save();
+        Place();
+    }
+
+    private void OnWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        var size = Math.Clamp(_settings.Size + Math.Sign(e.Delta) * SizeStep, ClockSettings.MinSize, ClockSettings.MaxSize);
+        if (size == _settings.Size) return;
+        _settings.Size = size;
+        BuildCells();
+        UpdateTime();
+        _save();
+    }
+
+    private void AnimateFill(Color to) =>
+        _fill.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, HoverDuration)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+
+    // ---- Fullscreen: hidden like the edge strip while a fullscreen app runs on its monitor ----
+
+    private void UpdateFullscreen()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        Native.SHQueryUserNotificationState(out var state);
+        var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
+        Native.GetMonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST), ref info);
+        var m = info.rcMonitor;
+        var hide = FullscreenPolicy.ShouldHide(ForegroundReader.Read(), new PixelRect(m.Left, m.Top, m.Right, m.Bottom), state);
+        if (hide == _fullscreenHidden) return;
+        _fullscreenHidden = hide;
+        if (hide) Hide();
+        else Show();
+    }
+
+    private static Brush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+}

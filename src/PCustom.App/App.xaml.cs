@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using PCustom.App.Diagnostics;
+using PCustom.App.Clock;
 using PCustom.App.Dock;
 using PCustom.App.Launcher;
 using PCustom.App.Modules;
@@ -16,6 +17,7 @@ public partial class App : Application
     private ModuleHost? _host;
     private DockHost? _dock;
     private LauncherHost? _launcher;
+    private ClockHost? _clock;
     private bool _exitRequested;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -92,6 +94,10 @@ public partial class App : Application
         _launcher = new LauncherHost(settings, store);
         window.SettingsChanged += _launcher.Apply;
         _launcher.Apply();
+
+        _clock = new ClockHost(settings, store);
+        window.SettingsChanged += _clock.Apply;
+        _clock.Apply();
     }
 
     /// <summary>
@@ -119,6 +125,7 @@ public partial class App : Application
         _exitRequested = true;
         _dock?.Stop();
         _launcher?.Stop();
+        _clock?.Stop();
         _host?.StopAll();
         Log.Info("exit");
         _singleInstance?.Dispose();

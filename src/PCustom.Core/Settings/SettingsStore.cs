@@ -44,6 +44,8 @@ public sealed class SettingsStore
                 s.Dock ??= new DockSettings();
                 s.Launcher ??= new LauncherSettings();
                 s.Launcher.Normalize();
+                s.Clock ??= new ClockSettings();
+                s.Clock.Normalize();
                 return s;
             }
         }
