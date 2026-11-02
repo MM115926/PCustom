@@ -78,6 +78,11 @@ internal sealed class DockHost : IDisposable
             _window = new DockWindow(_services, _catalog, _settings, _store);
             _window.TaskbarCreated += OnTaskbarCreated;
             _window.Closed += OnWindowClosed;
+            _window.RestartRequested += () => Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+            {
+                Stop();
+                Apply();
+            });
             _window.Initialize();
             _explorerTray = TaskbarRecovery.FindExplorerTray();
             WatchOwnTray();
