@@ -9,6 +9,9 @@
         <SolidColorBrush x:Key="Divider" Color="#14FFFFFF"/>
         <SolidColorBrush x:Key="HoverFill" Color="#14FFFFFF"/>
 
+        <!-- First header line of the panel: keeps clear of the overlaid settings gear. -->
+        <Thickness x:Key="FirstHeaderMargin">0,0,26,4</Thickness>
+
         <Style x:Key="ModuleHeader" TargetType="TextBlock">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12.5"/>
