@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -25,8 +26,10 @@ internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem 
 /// </summary>
 public partial class LauncherPanel : Window
 {
-    private const string PinGlyph = "";
-    private const string UnpinGlyph = "";
+    private const string PinGlyph = "\uE718";
+    private const string UnpinGlyph = "\uE77A";
+    private const string PlayGlyph = "\uE768";
+    private const string PauseGlyph = "\uE769";
     private const int AppCount = 8;
     private const double GapDip = 6;
     private const double SlideDip = 10;
@@ -47,6 +50,9 @@ public partial class LauncherPanel : Window
     private bool _anyButtonWasDown;
     private Button? _category;
     private int _loadVersion;
+    private readonly SpotifyMedia _spotify;
+    // Moves the progress bar between Spotify's own position updates while the song plays.
+    private readonly DispatcherTimer _spotifyClock = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     internal LauncherPanel(LauncherSettings settings, AppHistory history, Action save, Func<Native.POINT, bool> isOverSquare)
     {
@@ -57,6 +63,14 @@ public partial class LauncherPanel : Window
         _isOverSquare = isOverSquare;
         ClaudeRow.MouseEnter += (_, _) => ShowCategory(ClaudeRow);
         AppsRow.MouseEnter += (_, _) => ShowCategory(AppsRow);
+        SpotifyRow.MouseEnter += (_, _) => ShowCategory(SpotifyRow);
+        _spotify = new SpotifyMedia(Dispatcher);
+        _spotify.Changed += () =>
+        {
+            if (_shown && _category == SpotifyRow) RenderSpotify();
+        };
+        _ = _spotify.StartAsync();
+        _spotifyClock.Tick += (_, _) => RenderSpotifyProgress();
         _clickWatch.Tick += (_, _) => WatchOutsideClick();
         _history.Changed += () =>
         {
@@ -120,6 +134,7 @@ public partial class LauncherPanel : Window
         if (!_shown) return;
         _shown = false;
         _clickWatch.Stop();
+        _spotifyClock.Stop();
         var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
         fade.Completed += (_, _) =>
         {
@@ -197,10 +212,14 @@ public partial class LauncherPanel : Window
         if (!_shown || _category == row) return;
         SetCategory(row);
         var claude = row == ClaudeRow;
-        SubHeader.Text = claude ? "Sesiones de Claude" : "Apps recientes";
+        var spotify = row == SpotifyRow;
+        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : "Apps recientes";
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
-        AppsPanel.Visibility = claude ? Visibility.Collapsed : Visibility.Visible;
+        SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
+        AppsPanel.Visibility = !claude && !spotify ? Visibility.Visible : Visibility.Collapsed;
+        _spotifyClock.IsEnabled = spotify;
         if (claude) LoadSessions();
+        else if (spotify) RenderSpotify();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -215,6 +234,68 @@ public partial class LauncherPanel : Window
         _category = row;
         ClaudeRow.Background = row == ClaudeRow ? SelectedFill : Brushes.Transparent;
         AppsRow.Background = row == AppsRow ? SelectedFill : Brushes.Transparent;
+        SpotifyRow.Background = row == SpotifyRow ? SelectedFill : Brushes.Transparent;
+    }
+
+    // ---- Spotify ----
+
+    private void RenderSpotify()
+    {
+        var state = _spotify.State;
+        SpotifyIdle.Visibility = state is null ? Visibility.Visible : Visibility.Collapsed;
+        SpotifyNow.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
+        if (state is null) return;
+        SpotifyTitle.Text = state.Title;
+        SpotifyTitle.ToolTip = state.Title;
+        SpotifyArtist.Text = state.Artist;
+        SpotifyCover.Source = state.Cover;
+        SpotifyPlay.Content = state.IsPlaying ? PauseGlyph : PlayGlyph;
+        SpotifyPlay.ToolTip = state.IsPlaying ? "Pausar" : "Reproducir";
+        SpotifyTrack.Cursor = state.CanSeek ? Cursors.Hand : null;
+        RenderSpotifyProgress();
+    }
+
+    private void RenderSpotifyProgress()
+    {
+        if (_spotify.State is not { } state) return;
+        var position = state.Position;
+        // Spotify reports the position now and then; while playing it advances in between.
+        if (state.IsPlaying) position += DateTimeOffset.Now - state.PositionUpdatedAt;
+        if (state.Duration > TimeSpan.Zero && position > state.Duration) position = state.Duration;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        var fraction = state.Duration > TimeSpan.Zero ? position / state.Duration : 0;
+        SpotifyFill.Width = Math.Max(0, SpotifyTrack.ActualWidth * fraction);
+        SpotifyElapsed.Text = Clock(position);
+        SpotifyLength.Text = state.Duration > TimeSpan.Zero ? Clock(state.Duration) : "";
+    }
+
+    private static string Clock(TimeSpan t) =>
+        t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+
+    private void OnSpotifyPlayPause(object sender, RoutedEventArgs e) => _spotify.PlayPause();
+
+    private void OnSpotifyNext(object sender, RoutedEventArgs e) => _spotify.Next();
+
+    private void OnSpotifyPrevious(object sender, RoutedEventArgs e) => _spotify.Previous();
+
+    private void OnSpotifyTrackDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_spotify.State is not { CanSeek: true } state || SpotifyTrack.ActualWidth <= 0) return;
+        var fraction = Math.Clamp(e.GetPosition(SpotifyTrack).X / SpotifyTrack.ActualWidth, 0, 1);
+        _spotify.Seek(state.Duration * fraction);
+    }
+
+    private void OnOpenSpotifyClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("spotify:") { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Error("spotify: open", ex);
+        }
+        HideMenu();
     }
 
     // ---- Claude Code sessions ----
@@ -346,6 +427,8 @@ public partial class LauncherPanel : Window
     protected override void OnClosed(EventArgs e)
     {
         _clickWatch.Stop();
+        _spotifyClock.Stop();
+        _spotify.Dispose();
         foreach (var item in _icons.Values) item.Dispose();
         _icons.Clear();
         base.OnClosed(e);
