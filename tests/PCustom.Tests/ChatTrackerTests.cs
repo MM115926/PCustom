@@ -73,15 +73,26 @@ public class ChatTrackerTests
     }
 
     [Fact]
-    public void Removed_from_action_center_disappears()
+    public void Replaced_toast_keeps_its_message()
     {
         var t = new ChatTracker(ChatTracker.IsWhatsApp);
-        t.Apply(new[] { Toast(1, Wa, "A", 1), Toast(2, Wa, "B", 2) });
-        var u = t.Apply(new[] { Toast(2, Wa, "B", 2) });
+        t.Apply(new[] { Toast(1, Wa, "Ana", 1) });
+        var u = t.Apply(new[] { Toast(2, Wa, "Grupo", 2) });
+        Assert.Equal(1, u.NewMessages);
+        Assert.Equal(new[] { "Grupo", "Ana" }, t.Messages.Select(m => m.Title));
+        t.Apply(new[] { Toast(3, Wa, "Grupo", 3) });
+        Assert.Equal(new uint[] { 3, 2, 1 }, t.Messages.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void No_toast_left_clears_every_message()
+    {
+        var t = new ChatTracker(ChatTracker.IsWhatsApp);
+        t.Apply(new[] { Toast(1, Wa, "A", 1) });
+        t.Apply(new[] { Toast(2, Wa, "B", 2) });
+        var u = t.Apply(Array.Empty<RawToast>());
         Assert.True(u.Changed);
-        Assert.Equal(0, u.NewMessages);
-        Assert.Single(t.Messages);
-        Assert.Equal("B", t.Messages[0].Title);
+        Assert.Empty(t.Messages);
     }
 
     [Fact]
