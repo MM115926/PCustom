@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Interop;
 using PCustom.App.Diagnostics;
 using PCustom.App.Dock;
 using PCustom.App.Modules;
@@ -12,6 +13,7 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private ModuleHost? _host;
+    private DockHost? _dock;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -53,6 +55,15 @@ public partial class App : Application
             Log.Error("fatal", args.ExceptionObject as Exception ?? new InvalidOperationException("non-exception throw"));
             TaskbarRecovery.EmergencyShow();
         };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            if (_dock?.IsRunning == true) TaskbarRecovery.EmergencyShow();
+        };
+        SessionEnding += (_, _) =>
+        {
+            Log.Info("session ending");
+            _dock?.Stop();
+        };
 
         // A previous run that died with the native taskbar hidden left a guard behind.
         if (TaskbarRecovery.RestoreFromGuards(broadcastTaskbarCreated: true, force: false))
@@ -65,6 +76,10 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         _ = StartupRegistration.ApplyAsync(settings.LaunchAtStartup);
+
+        _dock = new DockHost(settings, store, () => new WindowInteropHelper(window).Handle);
+        window.SettingsChanged += _dock.Apply;
+        _dock.Apply();
     }
 
     private static IWidgetModule[] CreateModules() => new IWidgetModule[]
@@ -74,6 +89,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _dock?.Stop();
         _host?.StopAll();
         Log.Info("exit");
         _singleInstance?.Dispose();
