@@ -5,7 +5,18 @@ using System.Windows.Media;
 
 namespace PCustom.App.Modules.Chat;
 
-public sealed record MessageVm(uint Id, string Title, string Body, string TimeText, string Initial, Brush AvatarBrush);
+public sealed record MessageVm(uint Id, string Body, string TimeText);
+
+/// <summary>One chat's pending messages, newest first.</summary>
+public sealed record ChatGroupVm(string Title, string Initial, Brush AvatarBrush, IReadOnlyList<MessageVm> Messages)
+{
+    public int Count => Messages.Count;
+    public bool IsStack => Count > 1;
+    public Visibility StackVisibility => IsStack ? Visibility.Visible : Visibility.Collapsed;
+    public string TimeText => Messages[0].TimeText;
+    public string Preview => Messages[0].Body;
+    public string DismissTip => IsStack ? $"Quitar los {Count} mensajes" : "Quitar mensaje";
+}
 
 public partial class ChatView : UserControl
 {
@@ -34,15 +45,16 @@ public partial class ChatView : UserControl
         Header.Text = _name;
     }
 
-    public void Render(IReadOnlyList<MessageVm> messages)
+    public void Render(IReadOnlyList<ChatGroupVm> chats)
     {
         AccessPanel.Visibility = Visibility.Collapsed;
-        EmptyPanel.Visibility = messages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        MessageList.ItemsSource = messages;
-        Header.Text = messages.Count == 0 ? _name : $"{_name} · {messages.Count}";
+        EmptyPanel.Visibility = chats.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MessageList.ItemsSource = chats;
+        var total = chats.Sum(c => c.Count);
+        Header.Text = total == 0 ? _name : $"{_name} · {total}";
     }
 
-    public event EventHandler<uint>? MessageDismissed;
+    public event EventHandler<IReadOnlyList<uint>>? MessagesDismissed;
 
     private void OnMessageClick(object sender, RoutedEventArgs e) => MessageClicked?.Invoke(this, EventArgs.Empty);
 
@@ -50,7 +62,14 @@ public partial class ChatView : UserControl
     private void OnDismissClick(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if ((sender as FrameworkElement)?.DataContext is MessageVm vm) MessageDismissed?.Invoke(this, vm.Id);
+        if ((sender as FrameworkElement)?.DataContext is MessageVm vm) MessagesDismissed?.Invoke(this, new[] { vm.Id });
+    }
+
+    private void OnDismissGroupClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is ChatGroupVm chat)
+            MessagesDismissed?.Invoke(this, chat.Messages.Select(m => m.Id).ToList());
     }
 
     private void OnOpenPrivacySettings(object sender, RoutedEventArgs e) => Open("ms-settings:privacy-notifications");

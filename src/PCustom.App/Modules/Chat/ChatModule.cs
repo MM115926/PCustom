@@ -46,7 +46,7 @@ public sealed class ChatModule : IWidgetModule
         _view = view;
         _launchTarget = launchTarget;
         _view.MessageClicked += (_, _) => OnMessageClicked();
-        _view.MessageDismissed += (_, id) => OnMessageDismissed(id);
+        _view.MessagesDismissed += (_, ids) => OnMessagesDismissed(ids);
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
@@ -58,10 +58,21 @@ public sealed class ChatModule : IWidgetModule
 
     // No desktop app: opening the inbox URL lands in Chrome, or in Instagram installed from Chrome.
     public static ChatModule Instagram(INotificationSource source) => new(
-        "instagram", "Instagram", InstagramPink, source, ChatTracker.IsInstagram,
+        "instagram", "Instagram", InstagramPink, source, IsInstagramMessage,
         new ChatView("Instagram", Frozen(InstagramPink),
             "¿No llegan nunca? Permite los avisos de Instagram en Chrome y en Windows", "ms-settings:notifications"),
         "https://www.instagram.com/direct/inbox/", InstagramInFront);
+
+    private static readonly HashSet<uint> LoggedSummaries = new();
+
+    // The summary toast is dropped; logged once, so its wording can be checked if a new one slips through.
+    private static bool IsInstagramMessage(RawToast t)
+    {
+        if (!ChatTracker.IsInstagram(t)) return false;
+        if (!ChatTracker.IsSummaryNotice(t)) return true;
+        if (LoggedSummaries.Add(t.Id)) Log.Info($"instagram: summary toast dropped: {string.Join(" | ", t.Texts)}");
+        return false;
+    }
 
     public string Id { get; }
     public string DisplayName { get; }
@@ -113,16 +124,14 @@ public sealed class ChatModule : IWidgetModule
         }
     }
 
-    private List<MessageVm> BuildViewModels()
+    private List<ChatGroupVm> BuildViewModels()
     {
         var now = DateTimeOffset.Now;
-        return _tracker.Messages.Select(m => new MessageVm(
-            m.Id,
-            m.Title,
-            m.Body,
-            AvatarStyle.TimeText(m.Time, now),
-            AvatarStyle.Initial(m.Title),
-            Palette[AvatarStyle.PaletteIndex(m.Title, Palette.Length)])).ToList();
+        return ChatTracker.Group(_tracker.Messages).Select(g => new ChatGroupVm(
+            g.Title,
+            AvatarStyle.Initial(g.Title),
+            Palette[AvatarStyle.PaletteIndex(g.Title, Palette.Length)],
+            g.Messages.Select(m => new MessageVm(m.Id, m.Body, AvatarStyle.TimeText(m.Time, now))).ToList())).ToList();
     }
 
     private void OnMessageClicked()
@@ -136,11 +145,16 @@ public sealed class ChatModule : IWidgetModule
         foreach (var m in _tracker.Messages.ToList()) RemoveToast(m.Id);
     }
 
-    private void OnMessageDismissed(uint id)
+    private void OnMessagesDismissed(IReadOnlyList<uint> ids)
     {
         var hadPending = HasPending;
-        RemoveToast(id);
-        if (!_tracker.Dismiss(id)) return;
+        var any = false;
+        foreach (var id in ids)
+        {
+            RemoveToast(id);
+            any |= _tracker.Dismiss(id);
+        }
+        if (!any) return;
         _view.Render(BuildViewModels());
         if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
     }
