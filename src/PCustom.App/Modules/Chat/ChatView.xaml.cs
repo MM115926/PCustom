@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace PCustom.App.Modules.Chat;
 
-public sealed record MessageVm(string Title, string Body, string TimeText, string Initial, Brush AvatarBrush);
+public sealed record MessageVm(uint Id, string Title, string Body, string TimeText, string Initial, Brush AvatarBrush);
 
 public partial class ChatView : UserControl
 {
@@ -42,7 +42,16 @@ public partial class ChatView : UserControl
         Header.Text = messages.Count == 0 ? _name : $"{_name} · {messages.Count}";
     }
 
+    public event EventHandler<uint>? MessageDismissed;
+
     private void OnMessageClick(object sender, RoutedEventArgs e) => MessageClicked?.Invoke(this, EventArgs.Empty);
+
+    // Sits inside the row button: handled, so the row does not open the app too.
+    private void OnDismissClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is MessageVm vm) MessageDismissed?.Invoke(this, vm.Id);
+    }
 
     private void OnOpenPrivacySettings(object sender, RoutedEventArgs e) => Open("ms-settings:privacy-notifications");
 

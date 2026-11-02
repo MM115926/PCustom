@@ -25,6 +25,9 @@
                 <DataTemplate>
                     <Button Style="{StaticResource RowButton}" Click="OnMessageClick">
                         <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" FontSize="11"
+                                    Content="&#xE711;" ToolTip="Quitar mensaje" VerticalAlignment="Center"
+                                    Margin="4,0,0,0" Click="OnDismissClick"/>
                             <Border DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="13"
                                     Background="{Binding AvatarBrush}" Margin="0,0,9,0" VerticalAlignment="Top">
                                 <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="11" FontWeight="SemiBold"
