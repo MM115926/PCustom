@@ -16,6 +16,9 @@ public sealed class DockSettings
     /// </summary>
     public bool Enabled { get; set; }
 
+    /// <summary>While the dock runs, a Windows-key tap shows the dock instead of opening Start.</summary>
+    public bool WinKeyShowsDock { get; set; } = true;
+
     /// <summary>Pinned apps in display order; null until seeded from the Windows taskbar pins.</summary>
     public List<PinnedApp>? Pins { get; set; }
 }
