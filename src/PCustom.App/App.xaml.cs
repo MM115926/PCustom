@@ -14,6 +14,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private ModuleHost? _host;
     private DockHost? _dock;
+    private bool _exitRequested;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -62,6 +63,7 @@ public partial class App : Application
         SessionEnding += (_, _) =>
         {
             Log.Info("session ending");
+            _exitRequested = true;
             _dock?.Stop();
         };
 
@@ -74,12 +76,30 @@ public partial class App : Application
         _host = new ModuleHost(CreateModules());
         var window = new EdgeWindow(_host, store, settings);
         MainWindow = window;
+        // Destroyed from outside (taskkill without /F closes its hidden owner): with
+        // OnExplicitShutdown the process would otherwise live on with no window at all.
+        window.Closed += (_, _) => RequestExit("widget window closed externally");
         window.Show();
         _ = StartupRegistration.ApplyAsync(settings.LaunchAtStartup);
 
         _dock = new DockHost(settings, store, () => new WindowInteropHelper(window).Handle);
         window.SettingsChanged += _dock.Apply;
+        _dock.Lost += reason => RequestExit($"dock {reason}");
         _dock.Apply();
+    }
+
+    /// <summary>
+    /// The one orderly way out: the dock stops (native taskbar restored, guard deleted) while the UI
+    /// thread and every window are still alive, then the app shuts down. Later calls are no-ops, so
+    /// windows closed by the shutdown itself do not log a second request.
+    /// </summary>
+    internal void RequestExit(string reason)
+    {
+        if (_exitRequested) return;
+        _exitRequested = true;
+        Log.Info($"exit requested: {reason}");
+        _dock?.Stop();
+        Shutdown();
     }
 
     private static IWidgetModule[] CreateModules() => new IWidgetModule[]
@@ -89,6 +109,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _exitRequested = true;
         _dock?.Stop();
         _host?.StopAll();
         Log.Info("exit");

@@ -50,5 +50,5 @@ public partial class SettingsView : UserControl
         if (MoveSwitch.IsChecked == true) _onMove();
     }
 
-    private void OnExit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).RequestExit("settings menu");
 }
