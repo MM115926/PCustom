@@ -18,14 +18,14 @@ public sealed class HoverController
     public HoverState State { get; private set; } = HoverState.Collapsed;
 
     /// <summary>
-    /// Feeds one pointer sample with the pointer's displacement since the previous sample. While
-    /// collapsed, a pointer that moved more than <paramref name="restThresholdPx"/> is treated as
+    /// Feeds one pointer sample with the pointer's speed (see <see cref="PointerSpeed"/>). While
+    /// collapsed, a pointer faster than <paramref name="restSpeed"/> is treated as
     /// passing through (e.g. flicked onto a neighbouring monitor) and does not count as inside.
     /// Returns true when <see cref="State"/> changed.
     /// </summary>
-    public bool Update(bool pointerInside, double displacementPx, double restThresholdPx, TimeSpan now)
+    public bool Update(bool pointerInside, double speed, double restSpeed, TimeSpan now)
     {
-        var resting = displacementPx <= restThresholdPx;
+        var resting = speed <= restSpeed;
         return Update(pointerInside && (resting || State == HoverState.Expanded), now);
     }
 
