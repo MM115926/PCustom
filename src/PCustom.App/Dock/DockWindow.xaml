@@ -9,7 +9,7 @@
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
         Foreground="{StaticResource TextPrimary}">
     <Border x:Name="DockRoot" Background="#66202024" BorderBrush="{StaticResource Divider}" BorderThickness="1"
-            CornerRadius="8" Padding="6,4">
+            CornerRadius="8" Padding="6,1">
         <StackPanel>
             <!-- Tray overflow: a second row above the tray, inside the same acrylic surface. -->
             <Border x:Name="OverflowRow" Visibility="Collapsed" HorizontalAlignment="Right" Margin="0,2,0,4"
@@ -32,7 +32,9 @@
                 </ItemsControl>
             </Border>
 
-            <DockPanel Height="44" LastChildFill="True">
+            <!-- Window height 40 + 2*1 padding + 2*1 border, plus the 4 DIP margin = 48 DIP: the band
+                 Windows reserves for its own taskbar, so Start and the flyouts open just above the dock. -->
+            <DockPanel Height="40" LastChildFill="True">
                 <Button x:Name="StartButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
                         ToolTip="Inicio" Click="OnStartClick">
                     <Grid Width="18" Height="18">
@@ -100,7 +102,7 @@
                             <DataTemplate>
                                 <Button Style="{StaticResource DockButton}" ToolTip="{Binding Title}"
                                         PreviewMouseUp="OnItemMouseUp">
-                                    <Grid Width="40" Height="40">
+                                    <Grid Width="40" Height="38">
                                         <Image Source="{Binding Icon}" Width="24" Height="24"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                         <Border x:Name="Pill" Height="3" Width="6" CornerRadius="1.5"

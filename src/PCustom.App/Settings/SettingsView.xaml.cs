@@ -32,6 +32,7 @@ public partial class SettingsView : UserControl
             ModuleToggles.Children.Add(box);
         }
         Startup.IsChecked = settings.LaunchAtStartup;
+        AlwaysOpen.IsChecked = settings.AlwaysOpen;
         DockToggle.IsChecked = settings.Dock.Enabled;
     }
 
@@ -39,6 +40,7 @@ public partial class SettingsView : UserControl
     {
         foreach (var (id, box) in _toggles) _settings.Modules[id] = box.IsChecked == true;
         _settings.LaunchAtStartup = Startup.IsChecked == true;
+        _settings.AlwaysOpen = AlwaysOpen.IsChecked == true;
         _settings.Dock.Enabled = DockToggle.IsChecked == true;
         _onChanged();
     }

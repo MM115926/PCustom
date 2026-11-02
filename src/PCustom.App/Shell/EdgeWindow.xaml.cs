@@ -201,7 +201,10 @@ public partial class EdgeWindow : Window
             else _hoverSuppressed = false;
         }
         if (!panelShown) SetNear(inside);
-        if (!_hover.Update(inside, speed, RestSpeedDipPerMs * scale, now)) return;
+        var changed = _settings.AlwaysOpen
+            ? _hover.Update(true, now)
+            : _hover.Update(inside, speed, RestSpeedDipPerMs * scale, now);
+        if (!changed) return;
         if (_hover.State == HoverState.Expanded) Expand();
         else Collapse();
     }
@@ -581,10 +584,14 @@ public partial class EdgeWindow : Window
 
     private void UpdateStrip()
     {
-        Strip.Background = _moveMode ? _handleBrush
-            : _host.Signals.HasPending ? PendingBrush
-            : _near ? NearBrush
-            : IdleBrush;
+        Strip.Background = _moveMode ? _handleBrush : _near ? NearBrush : IdleBrush;
+        var pending = !_moveMode && _host.Signals.HasPending;
+        PendingFill.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        PendingFill.Background = PendingBrush;
+        PendingFill.Width = AlongVertical ? double.NaN : StripLength / 2;
+        PendingFill.Height = AlongVertical ? StripLength / 2 : double.NaN;
+        PendingFill.HorizontalAlignment = AlongVertical ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        PendingFill.VerticalAlignment = AlongVertical ? VerticalAlignment.Center : VerticalAlignment.Stretch;
         Grip.Visibility = _moveMode ? Visibility.Visible : Visibility.Collapsed;
         Strip.ToolTip = _moveMode ? HandleTip : null;
         Strip.Cursor = _moveMode ? Cursors.SizeAll : null;
@@ -593,7 +600,7 @@ public partial class EdgeWindow : Window
     private void Blink()
     {
         UpdateStrip();
-        Strip.BeginAnimation(OpacityProperty,
+        PendingFill.BeginAnimation(OpacityProperty,
             new DoubleAnimation(1, 0.15, TimeSpan.FromMilliseconds(220)) { AutoReverse = true });
     }
 
