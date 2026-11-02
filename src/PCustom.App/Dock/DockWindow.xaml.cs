@@ -1,0 +1,576 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using ManagedShell.Common.Helpers;
+using ManagedShell.Interop;
+using ManagedShell.WindowsTasks;
+using ManagedShell.WindowsTray;
+using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
+using PCustom.App.Shell;
+using PCustom.Core.Dock;
+using PCustom.Core.Settings;
+using PCustom.Core.Shell;
+using MsNotifyIcon = ManagedShell.WindowsTray.NotifyIcon;
+
+namespace PCustom.App.Dock;
+
+/// <summary>
+/// The floating dock at the bottom of the primary monitor. Hidden below the screen until the cursor
+/// rests on the bottom edge; slides up and fades in, and slides back down after a grace period.
+/// Never activated (WS_EX_NOACTIVATE): clicks act without taking focus from the user's window.
+/// </summary>
+public partial class DockWindow : Window
+{
+    private const double MarginDip = 8;
+    private const int RevealDepthPx = 2;
+    private const double RestThresholdDip = 12;
+    private const int FullscreenCheckEveryTicks = 25;
+    private const int DebugCheckEveryTicks = 30;
+    private static readonly TimeSpan Grace = TimeSpan.FromMilliseconds(600);
+    private static readonly TimeSpan ShowDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly TimeSpan HideDuration = TimeSpan.FromMilliseconds(140);
+    private static readonly uint TaskbarCreatedMessage = TaskbarNative.RegisterWindowMessage("TaskbarCreated");
+
+    private readonly ShellServices _services;
+    private readonly PinCatalog _catalog;
+    private readonly AppSettings _settings;
+    private readonly SettingsStore _store;
+    private readonly HoverController _hover = new(TimeSpan.Zero, Grace);
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _clockTimer = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly ObservableCollection<DockItem> _items = new();
+    private readonly Dictionary<nint, string?> _appIds = new();
+    private IntPtr _hwnd;
+    private int _ticks;
+    private Native.POINT? _lastCursor;
+    private bool _fullscreenHidden;
+    private bool _menuOpen;
+    private bool _debugHold;
+    private bool _refreshQueued;
+    private PixelRect _trayHost;
+
+    // Reveal animation: 0 = parked below the screen (window hidden), 1 = shown.
+    private double _reveal;
+    private double _revealFrom;
+    private double _revealTo;
+    private TimeSpan _revealStart;
+    private TimeSpan _revealDuration;
+    private IEasingFunction _revealEase = new CubicEase();
+    private bool _animating;
+
+    internal DockWindow(ShellServices services, PinCatalog catalog, AppSettings settings, SettingsStore store)
+    {
+        InitializeComponent();
+        _services = services;
+        _catalog = catalog;
+        _settings = settings;
+        _store = store;
+
+        TaskItems.ItemsSource = _items;
+        TrayIcons.ItemsSource = services.Tray.PinnedIcons;
+        OverflowIcons.ItemsSource = services.Tray.UnpinnedIcons;
+        services.WindowsChanged.CollectionChanged += (_, _) => QueueRefresh();
+        _timer.Tick += OnTick;
+        _clockTimer.Tick += (_, _) => UpdateClock();
+        SizeChanged += (_, _) => Reposition();
+        DpiChanged += (_, _) => Reposition();
+        SystemParameters.StaticPropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SystemParameters.WorkArea)) Reposition();
+        };
+        DockRoot.Opacity = 0;
+        UpdateClock();
+        Refresh();
+    }
+
+    /// <summary>Raised when explorer (re)creates its taskbar, or a tray service broadcasts it.</summary>
+    public event Action? TaskbarCreated;
+
+    /// <summary>Creates the window handle without showing it; the dock first appears on hover.</summary>
+    public void Initialize()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        _timer.Start();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwnd = new WindowInteropHelper(this).Handle;
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
+            (IntPtr)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+        var source = HwndSource.FromHwnd(_hwnd)!;
+        source.CompositionTarget!.BackgroundColor = Colors.Transparent;
+        source.AddHook(WndProc);
+        Backdrop.Apply(_hwnd, BackdropKind.AccentAcrylic);
+        Backdrop.SetCorners(_hwnd, Backdrop.CornerRound);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Native.WM_MOUSEACTIVATE)
+        {
+            handled = true;
+            return (IntPtr)Native.MA_NOACTIVATE;
+        }
+        if ((uint)msg == TaskbarCreatedMessage)
+        {
+            Log.Info("dock: TaskbarCreated");
+            Dispatcher.InvokeAsync(() => TaskbarCreated?.Invoke());
+        }
+        return IntPtr.Zero;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _timer.Stop();
+        _clockTimer.Stop();
+        StopAnimation();
+        base.OnClosed(e);
+    }
+
+    // ---- hover / reveal -------------------------------------------------------------------------
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        _ticks++;
+        if (_ticks % DebugCheckEveryTicks == 0) CheckDebugFlags();
+        if (_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
+        if (_fullscreenHidden) return;
+
+        Native.GetCursorPos(out var p);
+        var (monitor, _) = ForegroundReader.Primary();
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
+        _lastCursor = p;
+
+        var shown = _hover.State == HoverState.Expanded;
+        var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)
+            || (shown && DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor));
+        var hold = _debugHold || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
+        if (!_hover.Update(inside || hold, moved, RestThresholdDip * scale, _clock.Elapsed)) return;
+        if (_hover.State == HoverState.Expanded) Reveal();
+        else Conceal();
+    }
+
+    private static double Square(double v) => v * v;
+
+    // Another app's context menu (e.g. a tray icon's) is open: keep the dock up under it.
+    private static bool PopupMenuVisible()
+    {
+        var menu = TaskbarNative.FindWindow("#32768", null);
+        return menu != IntPtr.Zero && Native.IsWindowVisible(menu);
+    }
+
+    private void Reveal()
+    {
+        if (!IsVisible)
+        {
+            _reveal = 0;
+            Reposition();
+            Show();
+        }
+        Animate(1, ShowDuration, EasingMode.EaseOut);
+    }
+
+    private void Conceal() => Animate(0, HideDuration, EasingMode.EaseIn);
+
+    private void Animate(double to, TimeSpan duration, EasingMode mode)
+    {
+        _revealFrom = _reveal;
+        _revealTo = to;
+        _revealStart = _clock.Elapsed;
+        _revealDuration = duration;
+        _revealEase = new CubicEase { EasingMode = mode };
+        if (_animating) return;
+        _animating = true;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void StopAnimation()
+    {
+        if (!_animating) return;
+        _animating = false;
+        CompositionTarget.Rendering -= OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        var t = Math.Clamp((_clock.Elapsed - _revealStart) / _revealDuration, 0, 1);
+        _reveal = _revealFrom + (_revealTo - _revealFrom) * _revealEase.Ease(t);
+        Reposition();
+        if (t < 1) return;
+        StopAnimation();
+        if (_revealTo == 0) FinishConceal();
+    }
+
+    private void FinishConceal()
+    {
+        _reveal = 0;
+        OverflowRow.Visibility = Visibility.Collapsed;
+        Hide();
+    }
+
+    private void ForceConceal()
+    {
+        _hover.ForceCollapse();
+        StopAnimation();
+        FinishConceal();
+    }
+
+    private PixelRect CurrentRect(double reveal)
+    {
+        var (monitor, workArea) = ForegroundReader.Primary();
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        return DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, reveal);
+    }
+
+    // One SetWindowPos per frame moving the window only; WPF keeps sizing it to its content.
+    private void Reposition()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var (monitor, workArea) = ForegroundReader.Primary();
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        DockRoot.MaxWidth = Math.Max(200, (workArea.Right - workArea.Left) / scale - 2 * MarginDip);
+        var r = DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, _reveal);
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, 0, 0,
+            Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | SwpNoSize);
+        DockRoot.Opacity = _reveal;
+        var shown = DockGeometry.Place(workArea, monitor.Bottom, ActualWidth, ActualHeight, MarginDip, scale, 1);
+        if (shown != _trayHost)
+        {
+            _trayHost = shown;
+            UpdateTrayHost(shown);
+        }
+    }
+
+    private const uint SwpNoSize = 0x0001;
+
+    // Apps ask the tray where the taskbar is (ABM_GETTASKBARPOS) to place their popups.
+    private void UpdateTrayHost(PixelRect shown)
+    {
+        _services.Tray.SetTrayHostSizeData(new TrayHostSizeData
+        {
+            edge = NativeMethods.ABEdge.ABE_BOTTOM,
+            rc = new NativeMethods.Rect(shown.Left, shown.Top, shown.Right, shown.Bottom),
+        });
+    }
+
+    private void UpdateFullscreen()
+    {
+        Native.SHQueryUserNotificationState(out var state);
+        var (monitor, _) = ForegroundReader.Primary();
+        var foreground = ForegroundReader.Read();
+        var fullscreen = FullscreenPolicy.ShouldHide(foreground, monitor, state);
+        if (fullscreen == _fullscreenHidden) return;
+        _fullscreenHidden = fullscreen;
+        Log.Info($"dock fullscreen {(fullscreen ? "hide" : "show")}: shellState={state} {ForegroundReader.Describe(foreground)}");
+        if (fullscreen) ForceConceal();
+    }
+
+    // ---- debug flags (agent verification without moving the cursor) -----------------------------
+
+    private void CheckDebugFlags()
+    {
+        if (DebugFlags.Consume("dock-show"))
+        {
+            _debugHold = true;
+            Log.Info("dock debug: show");
+        }
+        if (DebugFlags.Consume("dock-hide"))
+        {
+            _debugHold = false;
+            Log.Info("dock debug: hide");
+        }
+        if (DebugFlags.Consume("dock-start"))
+        {
+            Log.Info("dock debug: start menu");
+            ShellHelper.ShowStartMenu();
+        }
+        if (DebugFlags.Consume("dock-overflow"))
+        {
+            OverflowRow.Visibility = OverflowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (DebugFlags.Consume("dock-dump")) Dump();
+    }
+
+    // Counts, app ids and executable names only: never window or tray titles.
+    private void Dump()
+    {
+        Log.Info($"dock dump: items={_items.Count} tray pinned={_services.Tray.PinnedIcons.Cast<object>().Count()} " +
+            $"unpinned={_services.Tray.UnpinnedIcons.Cast<object>().Count()} visible={IsVisible} reveal={_reveal:0.00} " +
+            $"hover={_hover.State} fullscreenHidden={_fullscreenHidden}");
+        foreach (var item in _items)
+        {
+            var exe = item.Windows.Count > 0 ? System.IO.Path.GetFileName(item.Windows[0].ExePath ?? "") : "";
+            Log.Info($"dock dump: item pinned={item.IsPinned} windows={item.Windows.Count} active={item.IsActive} " +
+                $"appId={item.Windows.FirstOrDefault().AppId ?? item.Pin?.Target} exe={exe}");
+        }
+    }
+
+    // ---- items -----------------------------------------------------------------------------------
+
+    private void QueueRefresh()
+    {
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            _refreshQueued = false;
+            Refresh();
+        }, DispatcherPriority.Background);
+    }
+
+    private void Refresh()
+    {
+        var appWindows = _services.Windows.ToList();
+        var byHandle = new Dictionary<nint, ApplicationWindow>();
+        var infos = new List<WindowInfo>();
+        foreach (var w in appWindows)
+        {
+            if (!byHandle.TryAdd(w.Handle, w)) continue;
+            infos.Add(new WindowInfo(w.Handle, AppIdOf(w), w.WinFileName, w.IsMinimized));
+            w.PropertyChanged -= OnWindowPropertyChanged;
+            w.PropertyChanged += OnWindowPropertyChanged;
+        }
+        foreach (var gone in _appIds.Keys.Where(h => !byHandle.ContainsKey(h)).ToList()) _appIds.Remove(gone);
+
+        var pins = (_settings.Dock.Pins ?? new List<PinnedApp>()).Select(_catalog.KeyFor).ToList();
+        var built = TaskbarGrouping.Build(pins, infos);
+
+        for (var i = 0; i < built.Count; i++)
+        {
+            var b = built[i];
+            var existing = _items.FirstOrDefault(x => x.Key == b.Key);
+            var item = existing ?? new DockItem(b.Key);
+            var windows = b.Windows.Select(w => byHandle[w.Handle]).ToList();
+            var icon = b.Pin is { } pin ? _catalog.IconFor(pin) : windows.FirstOrDefault()?.Icon;
+            icon ??= windows.FirstOrDefault()?.Icon;
+            var title = windows.Count == 1 ? windows[0].Title : b.Pin is { } p ? _catalog.NameFor(p) : windows.FirstOrDefault()?.Title ?? "";
+            item.Update(b, windows, icon, title ?? "");
+            var at = _items.IndexOf(item);
+            if (at < 0) _items.Insert(i, item);
+            else if (at != i) _items.Move(at, i);
+        }
+        while (_items.Count > built.Count) _items.RemoveAt(_items.Count - 1);
+
+        foreach (var pin in _settings.Dock.Pins ?? new List<PinnedApp>())
+        {
+            var shellItem = _catalog.ItemFor(pin);
+            shellItem.PropertyChanged -= OnPinIconChanged;
+            shellItem.PropertyChanged += OnPinIconChanged;
+        }
+    }
+
+    private void OnWindowPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ApplicationWindow.State) or nameof(ApplicationWindow.Icon)
+            or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.ShowInTaskbar))
+        {
+            QueueRefresh();
+        }
+    }
+
+    private void OnPinIconChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is "LargeIcon" or "DisplayName") QueueRefresh();
+    }
+
+    private string? AppIdOf(ApplicationWindow w)
+    {
+        if (_appIds.TryGetValue(w.Handle, out var cached)) return cached;
+        var id = w.AppUserModelID;
+        if (string.IsNullOrWhiteSpace(id)) id = ShellHelper.GetAppUserModelIdForHandle(w.Handle);
+        id = TaskbarGrouping.EffectiveAppId(id, w.WinFileName);
+        _appIds[w.Handle] = id;
+        return id;
+    }
+
+    private void OnItemMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not DockItem item) return;
+        e.Handled = true;
+        switch (e.ChangedButton)
+        {
+            case MouseButton.Left:
+                Click(item);
+                break;
+            case MouseButton.Middle:
+                LaunchNew(item);
+                break;
+            case MouseButton.Right:
+                ShowItemMenu((FrameworkElement)sender, item);
+                break;
+        }
+    }
+
+    private void Click(DockItem item)
+    {
+        var action = TaskbarClick.Decide(item.Windows, Native.GetForegroundWindow());
+        var window = item.AppWindows.FirstOrDefault(w => w.Handle == action.Window);
+        switch (action.Kind)
+        {
+            case ClickActionKind.Launch:
+                LaunchNew(item);
+                break;
+            case ClickActionKind.Minimize:
+                window?.Minimize();
+                break;
+            case ClickActionKind.Activate when window is not null:
+                Activate(window);
+                break;
+        }
+    }
+
+    // The click is user input delivered to this process, which allows SetForegroundWindow; if the
+    // foreground lock still refuses, SwitchToThisWindow is the fallback.
+    private void Activate(ApplicationWindow window)
+    {
+        window.BringToFront();
+        var check = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        check.Tick += (_, _) =>
+        {
+            check.Stop();
+            if (Native.GetForegroundWindow() == window.Handle || Native.IsIconic(window.Handle)) return;
+            Log.Info("dock: activation refused, using SwitchToThisWindow");
+            TaskbarNative.SwitchToThisWindow(window.Handle, true);
+        };
+        check.Start();
+    }
+
+    private static void LaunchNew(DockItem item)
+    {
+        if (item.Pin is { } pin)
+        {
+            PinCatalog.Launch(pin);
+            return;
+        }
+        var first = item.Windows.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(first.AppId) && first.AppId.Contains('!'))
+            PinCatalog.Launch(new PinnedApp(PinKind.AppId, first.AppId));
+        else if (!string.IsNullOrWhiteSpace(first.ExePath))
+            PinCatalog.LaunchExe(first.ExePath);
+    }
+
+    private void ShowItemMenu(FrameworkElement target, DockItem item)
+    {
+        var menu = new ContextMenu { Style = (Style)FindResource("DockMenu"), PlacementTarget = target, Placement = PlacementMode.Top };
+        var pinItem = new MenuItem { Header = item.IsPinned ? "Desanclar" : "Anclar", Style = (Style)FindResource("DockMenuItem") };
+        pinItem.Click += (_, _) => TogglePin(item);
+        pinItem.IsEnabled = item.IsPinned || PinFor(item) is not null;
+        menu.Items.Add(pinItem);
+        if (item.IsRunning)
+        {
+            var close = new MenuItem
+            {
+                Header = item.Windows.Count == 1 ? "Cerrar ventana" : "Cerrar todas las ventanas",
+                Style = (Style)FindResource("DockMenuItem"),
+            };
+            close.Click += (_, _) =>
+            {
+                foreach (var w in item.AppWindows) w.Close();
+            };
+            menu.Items.Add(close);
+        }
+        menu.Opened += (_, _) => _menuOpen = true;
+        menu.Closed += (_, _) => _menuOpen = false;
+        menu.IsOpen = true;
+    }
+
+    // What pinning a running, unpinned app stores: its package app id, else its executable.
+    private static PinnedApp? PinFor(DockItem item)
+    {
+        var first = item.Windows.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(first.AppId) && first.AppId.Contains('!')) return new PinnedApp(PinKind.AppId, first.AppId);
+        if (!string.IsNullOrWhiteSpace(first.ExePath)) return new PinnedApp(PinKind.Shortcut, first.ExePath);
+        return null;
+    }
+
+    private void TogglePin(DockItem item)
+    {
+        var pins = _settings.Dock.Pins ??= new List<PinnedApp>();
+        if (item.Pin is { } pin) pins.Remove(pin);
+        else if (PinFor(item) is { } add && !pins.Contains(add)) pins.Add(add);
+        _store.Save(_settings);
+        Refresh();
+    }
+
+    private void OnTaskWheel(object sender, MouseWheelEventArgs e)
+    {
+        TaskScroller.ScrollToHorizontalOffset(TaskScroller.HorizontalOffset - e.Delta / 3.0);
+        e.Handled = true;
+    }
+
+    // ---- start, clock, tray ----------------------------------------------------------------------
+
+    private void OnStartClick(object sender, RoutedEventArgs e) => ShellHelper.ShowStartMenu();
+
+    private void OnClockClick(object sender, RoutedEventArgs e) => ShellHelper.ShowNotificationCenter();
+
+    private void OnOverflowClick(object sender, RoutedEventArgs e) =>
+        OverflowRow.Visibility = OverflowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void UpdateClock()
+    {
+        var now = DateTime.Now;
+        TimeText.Text = DockText.Time(now);
+        DateText.Text = DockText.Date(now);
+        _clockTimer.Interval = DockText.UntilNextMinute(now) + TimeSpan.FromMilliseconds(50);
+        _clockTimer.Start();
+    }
+
+    private static MsNotifyIcon? TrayIconOf(object sender) => (sender as FrameworkElement)?.DataContext as MsNotifyIcon;
+
+    // Forwarding follows RetroBar's NotifyIcon control (Controls/NotifyIcon.xaml.cs).
+    private void OnTrayMouseEnter(object sender, MouseEventArgs e)
+    {
+        e.Handled = true;
+        if (TrayIconOf(sender) is not { } icon || sender is not FrameworkElement cell) return;
+        var location = cell.PointToScreen(new Point(0, 0));
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        // RetroBar passes width/height in Right/Bottom (Shell_NotifyIconGetRect consumes it that way).
+        icon.Placement = new NativeMethods.Rect((int)location.X, (int)location.Y,
+            (int)(cell.ActualWidth * scale), (int)(cell.ActualHeight * scale));
+        icon.IconMouseEnter(MouseHelper.GetCursorPositionParam());
+    }
+
+    private void OnTrayMouseLeave(object sender, MouseEventArgs e)
+    {
+        e.Handled = true;
+        TrayIconOf(sender)?.IconMouseLeave(MouseHelper.GetCursorPositionParam());
+    }
+
+    private void OnTrayMouseMove(object sender, MouseEventArgs e)
+    {
+        e.Handled = true;
+        TrayIconOf(sender)?.IconMouseMove(MouseHelper.GetCursorPositionParam());
+    }
+
+    private void OnTrayMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (e.ChangedButton != MouseButton.Left)
+            TrayIconOf(sender)?.IconMouseDown(e.ChangedButton, MouseHelper.GetCursorPositionParam(), DoubleClickTime);
+    }
+
+    private void OnTrayMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (TrayIconOf(sender) is not { } icon) return;
+        if (e.ChangedButton == MouseButton.Left)
+            icon.IconMouseDown(e.ChangedButton, MouseHelper.GetCursorPositionParam(), DoubleClickTime);
+        icon.IconMouseUp(e.ChangedButton, MouseHelper.GetCursorPositionParam(), DoubleClickTime);
+    }
+
+    private static int DoubleClickTime => (int)TaskbarNative.GetDoubleClickTime();
+}
