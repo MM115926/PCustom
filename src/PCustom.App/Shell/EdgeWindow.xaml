@@ -13,14 +13,15 @@
         <Border x:Name="PanelRoot" Visibility="Collapsed" Opacity="0"
                 Background="#66202024" BorderBrush="{StaticResource Divider}" BorderThickness="1"
                 Padding="14,10,14,12">
-            <DockPanel>
-                <Button x:Name="GearButton" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,0,6"
-                        Style="{StaticResource IconButton}"
-                        Content="&#xE713;" ToolTip="Ajustes" Click="OnGearClick"/>
+            <Grid>
                 <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel x:Name="ModuleStack"/>
                 </ScrollViewer>
-            </DockPanel>
+                <!-- Overlaid on the first header line; headers leave FirstHeaderMargin free for it. -->
+                <Button x:Name="GearButton" VerticalAlignment="Top" HorizontalAlignment="Right"
+                        Margin="0,-2,-6,0" Style="{StaticResource IconButton}"
+                        Content="&#xE713;" ToolTip="Ajustes" Click="OnGearClick"/>
+            </Grid>
         </Border>
     </Grid>
 </Window>
