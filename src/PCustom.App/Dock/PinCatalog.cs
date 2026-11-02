@@ -2,9 +2,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Media;
 using ManagedShell.Common.Helpers;
+using ManagedShell.Interop;
 using ManagedShell.ShellFolders;
 using Microsoft.Win32;
 using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
 using PCustom.Core.Dock;
 using PCustom.Core.Settings;
 
@@ -44,12 +46,14 @@ internal sealed class PinCatalog : IDisposable
     public PinKey KeyFor(PinnedApp pin)
     {
         if (_keys.TryGetValue(pin.Target, out var cached)) return cached;
-        // Shortcut pins hold a .lnk path, or an .exe path when pinned from a running window.
+        // Shortcut pins hold a .lnk path, or an .exe path when pinned from a running window. A .lnk
+        // may carry an AppUserModelID (Chrome's "Chrome", File Explorer's, which has no target path).
+        var isExe = pin.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
         var key = pin.Kind == PinKind.AppId
             ? new PinKey(pin, pin.Target, null)
-            : new PinKey(pin, null, pin.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                ? pin.Target
-                : ResolveShortcutTarget(pin.Target));
+            : isExe
+                ? new PinKey(pin, null, pin.Target)
+                : new PinKey(pin, ShortcutAppId(pin.Target), ResolveShortcutTarget(pin.Target));
         _keys[pin.Target] = key;
         return key;
     }
@@ -101,6 +105,33 @@ internal sealed class PinCatalog : IDisposable
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Log.Error("dock: launch exe", ex);
+        }
+    }
+
+    private static string? ShortcutAppId(string lnk)
+    {
+        var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        if (TaskbarNative.SHGetPropertyStoreFromParsingName(lnk, IntPtr.Zero, TaskbarNative.GPS_DEFAULT, ref iid,
+                out var store) != 0 || store is null)
+        {
+            return null;
+        }
+        var key = new NativeMethods.PROPERTYKEY { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+        var value = new NativeMethods.PropVariant();
+        try
+        {
+            store.GetValue(ref key, out value);
+            return value.Value is string id && !string.IsNullOrWhiteSpace(id) ? id : null;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException)
+        {
+            Log.Error("dock: shortcut app id", ex);
+            return null;
+        }
+        finally
+        {
+            value.Clear();
+            System.Runtime.InteropServices.Marshal.ReleaseComObject(store);
         }
     }
 
