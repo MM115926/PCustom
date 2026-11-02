@@ -79,6 +79,10 @@ public partial class DockWindow : Window
     private bool _keyHold;
     private IntPtr _keyHoldForeground;
     private ContextMenu? _openMenu;
+    private UIElement? _openMenuOwner;
+    private UIElement? _lastMenuOwner;
+    private TimeSpan _lastMenuClosedAt;
+    private static readonly TimeSpan MenuReopenGuard = TimeSpan.FromMilliseconds(300);
     private bool _buttonWasDown;
 
     public IntPtr MonitorHandle => _monitor;
@@ -639,6 +643,15 @@ public partial class DockWindow : Window
 
     private void OnPowerClick(object sender, RoutedEventArgs e)
     {
+        // Pressing the button while its menu is open is a toggle. The menu's mouse capture may have
+        // closed it on the press, just before this Click: treat that as the same toggle.
+        if (_openMenu is { IsOpen: true } && _openMenuOwner == PowerButton)
+        {
+            CloseMenu();
+            return;
+        }
+        if (_lastMenuOwner == PowerButton && _clock.Elapsed - _lastMenuClosedAt < MenuReopenGuard) return;
+
         var menu = new ContextMenu
         {
             Style = (Style)FindResource("DockMenu"),
@@ -663,13 +676,21 @@ public partial class DockWindow : Window
     private void OpenMenu(ContextMenu menu)
     {
         CloseMenu();
+        var owner = menu.PlacementTarget;
         menu.Opened += (_, _) => _menuOpen = true;
         menu.Closed += (_, _) =>
         {
             _menuOpen = false;
-            if (_openMenu == menu) _openMenu = null;
+            _lastMenuOwner = owner;
+            _lastMenuClosedAt = _clock.Elapsed;
+            if (_openMenu == menu)
+            {
+                _openMenu = null;
+                _openMenuOwner = null;
+            }
         };
         _openMenu = menu;
+        _openMenuOwner = owner;
         menu.IsOpen = true;
     }
 
@@ -690,9 +711,19 @@ public partial class DockWindow : Window
         var pressed = down && !_buttonWasDown;
         _buttonWasDown = down;
         if (!pressed || !shown) return;
-        if (_openMenu is { IsOpen: true, IsMouseOver: true }) return;
+        if (_openMenu is { IsOpen: true } menu && IsOver(menu, p)) return;
         if (DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor)) return;
         HideNow();
+    }
+
+    // Geometric: an open ContextMenu holds mouse capture, so its IsMouseOver is true wherever the
+    // cursor is.
+    private static bool IsOver(FrameworkElement element, Native.POINT p)
+    {
+        if (PresentationSource.FromVisual(element) is null) return false;
+        var topLeft = element.PointToScreen(new Point(0, 0));
+        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+        return p.X >= topLeft.X && p.X < bottomRight.X && p.Y >= topLeft.Y && p.Y < bottomRight.Y;
     }
 
     /// <summary>Windows key tapped: shown dock → hide it (and its menu); hidden → show it until the
