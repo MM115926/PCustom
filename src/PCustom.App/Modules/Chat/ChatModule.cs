@@ -25,10 +25,14 @@ public sealed class ChatModule : IWidgetModule
     private bool _polling;
     private bool _accessRequested;
 
-    private ChatModule(string id, string name, INotificationSource source, Func<RawToast, bool> matches,
+    private static readonly Color WhatsAppGreen = Color.FromRgb(0x25, 0xD3, 0x66);
+    private static readonly Color InstagramPink = Color.FromRgb(0xE1, 0x30, 0x6C);
+
+    private ChatModule(string id, string name, Color accent, INotificationSource source, Func<RawToast, bool> matches,
         ChatView view, string launchTarget)
     {
         Id = id;
+        Accent = accent;
         DisplayName = name;
         _source = source;
         _tracker = new ChatTracker(matches);
@@ -39,20 +43,21 @@ public sealed class ChatModule : IWidgetModule
     }
 
     public static ChatModule WhatsApp(INotificationSource source) => new(
-        "whatsapp", "WhatsApp", source, ChatTracker.IsWhatsApp,
-        new ChatView("WhatsApp", (Brush)Application.Current.FindResource("Accent"),
+        "whatsapp", "WhatsApp", WhatsAppGreen, source, ChatTracker.IsWhatsApp,
+        new ChatView("WhatsApp", Frozen(WhatsAppGreen),
             "¿No llegan nunca? Revisa los avisos de WhatsApp", "ms-settings:notifications"),
         @"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App");
 
     // No desktop app: opening the inbox URL lands in Chrome, or in Instagram installed from Chrome.
     public static ChatModule Instagram(INotificationSource source) => new(
-        "instagram", "Instagram", source, ChatTracker.IsInstagram,
-        new ChatView("Instagram", Frozen(0xE1, 0x30, 0x6C),
+        "instagram", "Instagram", InstagramPink, source, ChatTracker.IsInstagram,
+        new ChatView("Instagram", Frozen(InstagramPink),
             "¿No llegan nunca? Permite los avisos de Instagram en Chrome y en Windows", "ms-settings:notifications"),
         "https://www.instagram.com/direct/inbox/");
 
     public string Id { get; }
     public string DisplayName { get; }
+    public Color Accent { get; }
     public FrameworkElement View => _view;
     public bool HasPending => _tracker.Messages.Count > 0;
     public event EventHandler? PendingChanged;
@@ -125,9 +130,11 @@ public sealed class ChatModule : IWidgetModule
         }
     }
 
-    private static Brush Frozen(byte r, byte g, byte b)
+    private static Brush Frozen(byte r, byte g, byte b) => Frozen(Color.FromRgb(r, g, b));
+
+    private static Brush Frozen(Color c)
     {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        var brush = new SolidColorBrush(c);
         brush.Freeze();
         return brush;
     }

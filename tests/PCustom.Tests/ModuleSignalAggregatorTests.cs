@@ -16,6 +16,25 @@ public class ModuleSignalAggregatorTests
     }
 
     [Fact]
+    public void Pending_ids_list_enabled_pending_modules_in_order()
+    {
+        var agg = new ModuleSignalAggregator();
+        var wa = new FakeModule("whatsapp");
+        var ig = new FakeModule("instagram");
+        var off = new FakeModule("off");
+        agg.Add(wa);
+        agg.Add(ig);
+        agg.Add(off);
+        agg.SetEnabled("whatsapp", true);
+        agg.SetEnabled("instagram", true);
+        Assert.Empty(agg.PendingIds);
+        ig.SetPending(true);
+        off.SetPending(true);
+        wa.SetPending(true);
+        Assert.Equal(new[] { "whatsapp", "instagram" }, agg.PendingIds);
+    }
+
+    [Fact]
     public void Pending_only_counts_enabled_modules()
     {
         var agg = new ModuleSignalAggregator();

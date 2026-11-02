@@ -56,7 +56,9 @@ public partial class EdgeWindow : Window
     private static readonly Brush NearBrush = Frozen(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
     // Same tint as PanelRoot's background in EdgeWindow.xaml.
     private static readonly Brush SurfaceBrush = Frozen(Color.FromArgb(0x66, 0x20, 0x20, 0x24));
-    private static readonly Brush PendingBrush = Frozen(Color.FromRgb(0x25, 0xD3, 0x66));
+    // With several modules pending, the lit segment cycles through their colors.
+    private static readonly TimeSpan PendingHold = TimeSpan.FromMilliseconds(1200);
+    private static readonly TimeSpan PendingFade = TimeSpan.FromMilliseconds(600);
     private readonly Brush _handleBrush = SystemAccentBrush();
 
     private readonly ModuleHost _host;
@@ -83,6 +85,10 @@ public partial class EdgeWindow : Window
     private bool _closing;
     // Placement works in physical pixels on one monitor; WPF's Left/Top/Width/Height are not used,
     // since they are DIPs of whatever monitor the window currently sits on.
+    // Pending colors the current segment brush was built for; rebuilt only when they change, so the
+    // cycle is not restarted by every strip update.
+    private string? _pendingKey;
+    private Brush? _pendingBrush;
     private IReadOnlyList<MonitorArea> _monitors = Array.Empty<MonitorArea>();
     private MonitorArea _monitor = null!;
     // Last rect the window was placed at; reasserted when a DPI change makes WPF resize the window.
@@ -591,7 +597,7 @@ public partial class EdgeWindow : Window
         // The strip itself shows the same acrylic as the open panel; only the centered segment is lit.
         Strip.Background = _moveMode ? _handleBrush : SurfaceBrush;
         PendingFill.Visibility = _moveMode ? Visibility.Collapsed : Visibility.Visible;
-        PendingFill.Background = _host.Signals.HasPending ? PendingBrush : _near ? NearBrush : IdleBrush;
+        PendingFill.Background = PendingSegmentBrush() ?? (_near ? NearBrush : IdleBrush);
         // A pill narrower than the strip, fully rounded, centered both ways.
         var cross = _near ? SegmentNearThickness : SegmentThickness;
         PendingFill.Width = AlongVertical ? cross : StripLength / 2;
@@ -600,6 +606,39 @@ public partial class EdgeWindow : Window
         Grip.Visibility = _moveMode ? Visibility.Visible : Visibility.Collapsed;
         Strip.ToolTip = _moveMode ? HandleTip : null;
         Strip.Cursor = _moveMode ? Cursors.SizeAll : null;
+    }
+
+    private Brush? PendingSegmentBrush()
+    {
+        var colors = _host.Signals.PendingIds
+            .Select(id => _host.Modules.First(m => m.Id == id).Accent)
+            .Distinct()
+            .ToList();
+        if (colors.Count == 0) return null;
+        var key = string.Join(",", colors);
+        if (key == _pendingKey && _pendingBrush is not null) return _pendingBrush;
+        _pendingKey = key;
+        if (colors.Count == 1)
+        {
+            _pendingBrush = Frozen(colors[0]);
+            return _pendingBrush;
+        }
+        // Each color holds, then fades into the next; the last fades back into the first.
+        var cycle = new ColorAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        var t = TimeSpan.Zero;
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        for (var i = 0; i < colors.Count; i++)
+        {
+            cycle.KeyFrames.Add(new DiscreteColorKeyFrame(colors[i], KeyTime.FromTimeSpan(t)));
+            t += PendingHold;
+            cycle.KeyFrames.Add(new DiscreteColorKeyFrame(colors[i], KeyTime.FromTimeSpan(t)));
+            t += PendingFade;
+            cycle.KeyFrames.Add(new EasingColorKeyFrame(colors[(i + 1) % colors.Count], KeyTime.FromTimeSpan(t), ease));
+        }
+        var brush = new SolidColorBrush(colors[0]);
+        brush.BeginAnimation(SolidColorBrush.ColorProperty, cycle);
+        _pendingBrush = brush;
+        return brush;
     }
 
     private void Blink()
