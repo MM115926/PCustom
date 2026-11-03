@@ -39,6 +39,9 @@ public sealed class AppSettings
     /// <summary>Panel modules folded to their header (module ids).</summary>
     public List<string> CollapsedSections { get; set; } = new();
 
+    /// <summary>Alarms and timers, kept across restarts.</summary>
+    public List<PCustom.Core.Alarms.AlarmItem> Alarms { get; set; } = new();
+
     public bool IsModuleEnabled(string id) =>
         Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram" or "claude" or "pcstats";
 }

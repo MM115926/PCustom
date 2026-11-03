@@ -79,6 +79,7 @@ public partial class LauncherPanel : Window
         UsageRow.MouseEnter += (_, _) => ShowCategory(UsageRow);
         ScreenRow.MouseEnter += (_, _) => ShowCategory(ScreenRow);
         CryptoRow.MouseEnter += (_, _) => ShowCategory(CryptoRow);
+        AlarmsRow.MouseEnter += (_, _) => ShowCategory(AlarmsRow);
         _keys = new DigitKeyHook(OnDigit);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
@@ -144,6 +145,8 @@ public partial class LauncherPanel : Window
         _anyButtonWasDown = true;
         _clickWatch.Start();
         _keys.Start();
+        WireAlarms();
+        RenderAlarmsRow();
         RefreshUsage();
     }
 
@@ -304,6 +307,7 @@ public partial class LauncherPanel : Window
         _shown = false;
         _clickWatch.Stop();
         _keys.Stop();
+        _alarmClock.Stop();
         _spotifyClock.Stop();
         var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
         fade.Completed += (_, _) =>
@@ -388,11 +392,13 @@ public partial class LauncherPanel : Window
         var usage = row == UsageRow;
         var screen = row == ScreenRow;
         var crypto = row == CryptoRow;
+        var alarms = row == AlarmsRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : "Apps más usadas";
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
         CryptoPanel.Visibility = crypto ? Visibility.Visible : Visibility.Collapsed;
+        AlarmsPanel.Visibility = alarms ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -404,6 +410,7 @@ public partial class LauncherPanel : Window
         else if (usage) RenderUsage();
         else if (screen) RenderScreenTime();
         else if (crypto) LoadCrypto();
+        else if (alarms) ShowAlarms();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -423,6 +430,7 @@ public partial class LauncherPanel : Window
         UsageRow.Background = row == UsageRow ? SelectedFill : Brushes.Transparent;
         ScreenRow.Background = row == ScreenRow ? SelectedFill : Brushes.Transparent;
         CryptoRow.Background = row == CryptoRow ? SelectedFill : Brushes.Transparent;
+        AlarmsRow.Background = row == AlarmsRow ? SelectedFill : Brushes.Transparent;
     }
 
     // ---- Projects: the folders Claude Code has worked in ----
