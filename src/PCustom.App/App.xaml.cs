@@ -20,6 +20,7 @@ public partial class App : Application
     private DockHost? _dock;
     private LauncherHost? _launcher;
     private ClockHost? _clock;
+    private PCustom.App.Alarms.AlarmService? _alarms;
     private bool _exitRequested;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -103,6 +104,9 @@ public partial class App : Application
         _clock.Apply();
 
         ClaudeUsageReader.StartBackground();
+
+        _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
+        _alarms.Start();
     }
 
     /// <summary>
@@ -134,6 +138,7 @@ public partial class App : Application
         _dock?.Stop();
         _launcher?.Stop();
         _clock?.Stop();
+        _alarms?.Stop();
         _host?.StopAll();
         Log.Info("exit");
         _singleInstance?.Dispose();

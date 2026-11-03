@@ -120,6 +120,15 @@
                         <TextBlock Text="Cripto" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
+                <Button x:Name="AlarmsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="AlarmsRowText" Text="Alarmas" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
 
                 <!-- Claude Code at a glance: plan use left (battery-like bars) and today's tokens. -->
                 <Border x:Name="UsageFooter" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0"
@@ -373,6 +382,102 @@
                     </ItemsControl>
                     <TextBlock x:Name="CryptoStatus" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
                                TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- Alarms and timers: set with the wheel or the arrows (the menu never takes the keyboard). -->
+                <StackPanel x:Name="AlarmsPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="250">
+                    <StackPanel x:Name="AlarmListView">
+                        <TextBlock x:Name="AlarmsEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="No hay alarmas ni temporizadores."/>
+                        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Hidden">
+                            <ItemsControl x:Name="AlarmList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="4,4" Opacity="{Binding RowOpacity}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource RowAction}" Content="{Binding ToggleGlyph}"
+                                                            ToolTip="{Binding ToggleTip}" Click="OnAlarmToggleClick"/>
+                                                    <Button Style="{StaticResource RowAction}" Content="&#xE70F;"
+                                                            ToolTip="Modificar" Click="OnAlarmEditClick"/>
+                                                    <Button Style="{StaticResource RowAction}" Content="&#xE711;"
+                                                            ToolTip="Borrar" Click="OnAlarmDeleteClick"/>
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Big}" FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}" FontSize="10.5"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="NewAlarmButton" Style="{StaticResource LinkButton}" Content="+ Alarma"
+                                    Click="OnNewAlarmClick" Margin="0,0,16,0"/>
+                            <Button x:Name="NewTimerButton" Style="{StaticResource LinkButton}" Content="+ Temporizador"
+                                    Click="OnNewTimerClick"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="AlarmEditor" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button x:Name="EditAlarmTab" Style="{StaticResource UsageTab}" Content="A una hora" Click="OnEditKindClick"/>
+                            <Button x:Name="EditTimerTab" Style="{StaticResource UsageTab}" Content="Dentro de" Click="OnEditKindClick"/>
+                        </StackPanel>
+                        <Grid HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70E;" FontSize="11" Tag="h"
+                                        HorizontalAlignment="Center" Click="OnSpinUp"/>
+                                <Border Background="#14FFFFFF" CornerRadius="6" Padding="10,2" Tag="h"
+                                        MouseWheel="OnSpinWheel" ToolTip="Rueda para cambiar">
+                                    <TextBlock x:Name="SpinHours" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextPrimary}" Text="00"/>
+                                </Border>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70D;" FontSize="11" Tag="h"
+                                        HorizontalAlignment="Center" Click="OnSpinDown"/>
+                                <TextBlock x:Name="SpinHoursUnit" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text=":" FontSize="26" Margin="6,0" VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSubtle}"/>
+                            <StackPanel Grid.Column="2">
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70E;" FontSize="11" Tag="m"
+                                        HorizontalAlignment="Center" Click="OnSpinUp"/>
+                                <Border Background="#14FFFFFF" CornerRadius="6" Padding="10,2" Tag="m"
+                                        MouseWheel="OnSpinWheel" ToolTip="Rueda para cambiar">
+                                    <TextBlock x:Name="SpinMinutes" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextPrimary}" Text="00"/>
+                                </Border>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70D;" FontSize="11" Tag="m"
+                                        HorizontalAlignment="Center" Click="OnSpinDown"/>
+                                <TextBlock x:Name="SpinMinutesUnit" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                        <WrapPanel x:Name="QuickTimes" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                        <CheckBox x:Name="DailyCheck" Style="{StaticResource Switch}" Content="Cada día" Margin="0,8,0,0"
+                                  HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="EditWhen" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="Qué hacer" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,10,0,4"/>
+                        <WrapPanel x:Name="ActionChips"/>
+                        <TextBlock x:Name="PowerNote" Style="{StaticResource SubtleText}" FontSize="10" TextWrapping="Wrap"
+                                   Margin="0,4,0,0" Visibility="Collapsed"
+                                   Text="Antes avisa 30 s en el centro de la pantalla, con un botón para cancelarlo."/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                            <Button Style="{StaticResource LinkButton}" Content="Cancelar" Click="OnEditCancelClick" Margin="0,0,16,0"/>
+                            <Button Style="{StaticResource LinkButton}" Content="Guardar" FontWeight="SemiBold" Click="OnEditSaveClick"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel x:Name="SpotifyPanel" Visibility="Collapsed" Margin="6,0,6,4">
