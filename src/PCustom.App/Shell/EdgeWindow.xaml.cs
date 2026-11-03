@@ -625,6 +625,9 @@ public partial class EdgeWindow : Window
         }
         // Each color holds, then fades into the next; the last fades back into the first.
         var cycle = new ColorAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        // It runs for as long as two things are pending: a slow fade looks the same at 20 fps
+        // and redraws a third as often as the default 60.
+        Timeline.SetDesiredFrameRate(cycle, 20);
         var t = TimeSpan.Zero;
         var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
         for (var i = 0; i < colors.Count; i++)
