@@ -105,6 +105,7 @@ internal sealed class AppHistory : IDisposable
             if (elapsed > TimeSpan.Zero && elapsed <= MaxTick && SomeoneIsThere())
             {
                 AppUsage.Accrue(app, elapsed, now);
+                ScreenTime.Add(_settings, app, elapsed, now);
                 _usageDirtySince ??= utc;
             }
         }
