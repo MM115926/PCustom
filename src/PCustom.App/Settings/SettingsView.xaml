@@ -25,7 +25,7 @@
         <CheckBox x:Name="LauncherToggle" Style="{StaticResource Switch}" Content="Cuadrito de accesos"
                   Click="OnChanged"/>
         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                   Text="Sesiones de Claude Code y apps recientes. Arrástralo para moverlo; la rueda cambia su tamaño."/>
+                   Text="Sesiones de Claude Code y las apps que más usas. Arrástralo para moverlo; la rueda cambia su tamaño."/>
         <CheckBox x:Name="ClockToggle" Style="{StaticResource Switch}" Content="Reloj flotante"
                   Click="OnChanged" Margin="0,6,0,0"/>
         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"

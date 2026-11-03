@@ -81,7 +81,7 @@
                                    FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                    Width="22" VerticalAlignment="Center"/>
-                        <TextBlock Text="Apps recientes" VerticalAlignment="Center"/>
+                        <TextBlock Text="Apps más usadas" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
                 <Button x:Name="ProjectsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
@@ -315,7 +315,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Recent apps -->
+                <!-- Most used apps -->
                 <StackPanel x:Name="AppsPanel" Visibility="Collapsed">
                     <TextBlock x:Name="AppsEmpty" Style="{StaticResource SubtleText}" Margin="6,2,6,6" TextWrapping="Wrap"
                                Text="Aún no hay historial: se irá llenando a medida que uses apps."/>

@@ -453,7 +453,7 @@ public partial class LauncherPanel : Window
         var apps = row == AppsRow;
         var usage = row == UsageRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : "Apps recientes";
+            : usage ? "Uso de Claude Code" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
@@ -659,18 +659,24 @@ public partial class LauncherPanel : Window
         LoadSessions();
     }
 
-    // ---- Recent apps ----
+    // ---- Most used apps ----
 
     private void RenderApps()
     {
         var now = DateTimeOffset.Now;
-        var items = RecentAppList.Visible(_settings.RecentApps, AppCount)
-            .Select(a => new AppVm(a, a.Name, a.Pinned ? "Fijada" : RelativeTime.Format(a.LastUsed, now), IconFor(a),
+        var items = RecentAppList.Visible(_settings.RecentApps, AppCount, now)
+            .Select(a => new AppVm(a, a.Name, a.Pinned ? "Fijada" : UseText(a, now), IconFor(a),
                 a.Pinned ? UnpinGlyph : PinGlyph, a.Pinned ? "Desfijar" : "Fijar arriba"))
             .ToList();
         AppList.ItemsSource = items;
         AppsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearHistoryButton.Visibility = _settings.RecentApps.Any(a => !a.Pinned) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string UseText(RecentApp app, DateTimeOffset now)
+    {
+        var today = AppUsage.MinutesToday(app, now);
+        return today >= 1 ? $"hoy {AppUsage.FormatMinutes(today)}" : RelativeTime.Format(app.LastUsed, now);
     }
 
     // Icons load asynchronously inside ManagedShell; one shell item per app for the process lifetime.
