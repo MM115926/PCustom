@@ -308,6 +308,7 @@ public partial class LauncherPanel : Window
         _clickWatch.Stop();
         _keys.Stop();
         _alarmClock.Stop();
+        _crypto?.Stop();
         _spotifyClock.Stop();
         var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
         fade.Completed += (_, _) =>
@@ -410,6 +411,7 @@ public partial class LauncherPanel : Window
         else if (usage) RenderUsage();
         else if (screen) RenderScreenTime();
         else if (crypto) LoadCrypto();
+        if (!crypto) _crypto?.Stop();
         else if (alarms) ShowAlarms();
         else RenderApps();
 
@@ -700,7 +702,18 @@ public partial class LauncherPanel : Window
 
     // ---- Crypto ----
 
-    private static readonly CryptoReader Crypto = new();
+    private CryptoReader? _crypto;
+    private CryptoReader Crypto => _crypto ??= NewCrypto();
+
+    private CryptoReader NewCrypto()
+    {
+        var reader = new CryptoReader(Dispatcher);
+        reader.Changed += () =>
+        {
+            if (_shown && _category == CryptoRow) RenderCrypto();
+        };
+        return reader;
+    }
     private static readonly Brush Up = Frozen(Color.FromRgb(0x3F, 0xB9, 0x50));
     private static readonly Brush Down = Frozen(Color.FromRgb(0xE5, 0x53, 0x4B));
     private static readonly Dictionary<string, Brush> CoinBrushes = new()
@@ -710,22 +723,22 @@ public partial class LauncherPanel : Window
         ["SOL"] = Frozen(Color.FromRgb(0x99, 0x45, 0xFF)),
     };
 
-    private async void LoadCrypto()
+    private void LoadCrypto()
     {
-        RenderCrypto(loading: Crypto.FetchedAt is null);
-        if (await Crypto.RefreshAsync() && _shown && _category == CryptoRow) RenderCrypto(loading: false);
+        RenderCrypto();
+        Crypto.Start();
     }
 
-    private void RenderCrypto(bool loading)
+    private void RenderCrypto()
     {
         CryptoList.ItemsSource = Crypto.Quotes.Select(q => new CryptoVm(q.Coin.Name, q.Coin.Symbol, q.Coin.Symbol[..1],
             CoinBrushes.GetValueOrDefault(q.Coin.Symbol, SliceBrushes[0]), CryptoPrices.FormatPrice(q.Price, Es),
             q.Change24h is { } c ? (c >= 0 ? "\u25B2 " : "\u25BC ") + CryptoPrices.FormatChange(c, Es) : "—",
             q.Change24h is >= 0 ? Up : q.Change24h is < 0 ? Down : (Brush)FindResource("TextSubtle"))).ToList();
-        CryptoStatus.Text = loading ? "Cargando precios…"
-            : Crypto.LastFailed && Crypto.FetchedAt is null ? "No se pudieron cargar los precios (¿sin conexión?)."
-            : Crypto.LastFailed ? $"Sin conexión: precios de las {Crypto.FetchedAt:HH:mm}."
-            : $"Actualizado a las {Crypto.FetchedAt:HH:mm} · CoinGecko, en euros";
+        CryptoStatus.Text = Crypto.Quotes.Count == 0
+            ? Crypto.Failed ? "No se pudieron cargar los precios (¿sin conexión?)." : "Cargando precios…"
+            : Crypto.Live ? "En directo · Binance, en dólares (USDT)"
+            : $"Reconectando… precios de las {Crypto.UpdatedAt:HH:mm:ss}";
     }
 
     // ---- Screen time: minutes each app spent in front ----
@@ -784,6 +797,7 @@ public partial class LauncherPanel : Window
     {
         _clickWatch.Stop();
         _keys.Dispose();
+        _crypto?.Stop();
         _spotifyClock.Stop();
         _spotify.Dispose();
         foreach (var item in _icons.Values) item.Dispose();

@@ -66,6 +66,7 @@ public partial class DockWindow : Window
     private IntPtr _hwnd;
     private int _ticks;
     private Native.POINT? _lastCursor;
+    private IdlePacer? _pace;
     private bool _fullscreenHidden;
     private bool _menuOpen;
     private bool _debugHold;
@@ -123,6 +124,8 @@ public partial class DockWindow : Window
         }
         services.WindowsChanged += (_, _) => QueueRefresh();
         _timer.Tick += OnTick;
+        // Hidden and the pointer still: 20 checks a second are enough (Start is still lifted in time).
+        _pace = new IdlePacer(_timer, TimeSpan.FromMilliseconds(50));
         _clockTimer.Tick += (_, _) => UpdateClock();
         SizeChanged += (_, _) => Reposition();
         DpiChanged += (_, _) => Reposition();
@@ -198,13 +201,18 @@ public partial class DockWindow : Window
         _ticks++;
         if (_isPrimary && _ticks % DebugCheckEveryTicks == 0) CheckDebugFlags();
         if (_ticks % FullscreenCheckEveryTicks == 0) UpdateFullscreen();
-        if (_fullscreenHidden) return;
+        if (_fullscreenHidden)
+        {
+            _pace?.Report(false);
+            return;
+        }
 
         Native.GetCursorPos(out var p);
         var (monitor, _) = ForegroundReader.Of(_monitor);
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var moved = _lastCursor is { } last ? Math.Sqrt(Square(p.X - last.X) + Square(p.Y - last.Y)) : 0;
         _lastCursor = p;
+        _pace?.Report(moved > 0 || _hover.State == HoverState.Expanded || _keyHold);
 
         var shown = _hover.State == HoverState.Expanded;
         var inside = DockGeometry.IsInRevealZone(p.X, p.Y, monitor, RevealDepthPx)

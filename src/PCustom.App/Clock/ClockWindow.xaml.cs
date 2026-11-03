@@ -48,6 +48,8 @@ public partial class ClockWindow : Window
     private readonly List<TextBlock> _cells = new();
     private readonly DispatcherTimer _proximity = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _faded;
+    private IdlePacer? _pace;
+    private Native.POINT _lastPointer;
     private IntPtr _hwnd;
     private bool _fullscreenHidden;
     private bool _pressed;
@@ -69,6 +71,7 @@ public partial class ClockWindow : Window
         _tick.Tick += (_, _) => UpdateTime();
         _fullscreenTimer.Tick += (_, _) => UpdateFullscreen();
         _proximity.Tick += (_, _) => UpdateFade();
+        _pace = new IdlePacer(_proximity, TimeSpan.FromMilliseconds(100));
         Card.MouseEnter += (_, _) => AnimateFill(HoverFill());
         Card.MouseLeave += (_, _) =>
         {
@@ -193,6 +196,8 @@ public partial class ClockWindow : Window
     {
         if (_hwnd == IntPtr.Zero || _fullscreenHidden) return;
         Native.GetCursorPos(out var p);
+        _pace?.Report(p.X != _lastPointer.X || p.Y != _lastPointer.Y || _pressed);
+        _lastPointer = p;
         Native.GetWindowRect(_hwnd, out var r);
         var margin = (int)Math.Round(NearMarginDip * VisualTreeHelper.GetDpi(this).DpiScaleX);
         var near = p.X >= r.Left - margin && p.X < r.Right + margin && p.Y >= r.Top - margin && p.Y < r.Bottom + margin;

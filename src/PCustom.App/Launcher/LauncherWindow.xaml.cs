@@ -45,6 +45,7 @@ public partial class LauncherWindow : Window
     private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private Native.POINT? _lastCursor;
+    private IdlePacer? _pace;
     private TimeSpan _lastTick;
     // After a drag the cursor still rests on the square; it must leave once before hover opens the menu.
     private bool _hoverSuppressed;
@@ -64,6 +65,7 @@ public partial class LauncherWindow : Window
         _panel = new LauncherPanel(settings, history, save, IsOverSquare);
         _panel.Dismissed += () => _hover.ForceCollapse();
         _hoverTimer.Tick += (_, _) => OnHoverTick();
+        _pace = new IdlePacer(_hoverTimer, TimeSpan.FromMilliseconds(100));
         Square.Background = _fill;
         ApplySize();
 
@@ -171,14 +173,22 @@ public partial class LauncherWindow : Window
 
     private void OnHoverTick()
     {
-        if (_fullscreenHidden || _hwnd == IntPtr.Zero) return;
+        if (_fullscreenHidden || _hwnd == IntPtr.Zero)
+        {
+            _pace?.Report(false);
+            return;
+        }
         Native.GetCursorPos(out var p);
         var now = _clock.Elapsed;
         var moved = _lastCursor is { } last ? Math.Sqrt(Sq(p.X - last.X) + Sq(p.Y - last.Y)) : 0;
         var speed = PointerSpeed.PxPerMs(moved, now - _lastTick);
         _lastCursor = p;
         _lastTick = now;
-        if (_pressed) return;
+        if (_pressed)
+        {
+            _pace?.Report(true);
+            return;
+        }
 
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var inside = IsOverSquare(p, (int)Math.Round(HotPaddingDip * scale)) || _panel.IsOverCards(p);
@@ -187,6 +197,7 @@ public partial class LauncherWindow : Window
             if (inside) inside = false;
             else _hoverSuppressed = false;
         }
+        _pace?.Report(moved > 0 || inside || _hover.State == HoverState.Expanded || _panel.IsOpen);
         if (!_hover.Update(inside, speed, RestSpeedDipPerMs * scale, now)) return;
         if (_hover.State == HoverState.Expanded) _panel.Open(SquareRect());
         else _panel.HideMenu();
