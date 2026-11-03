@@ -749,6 +749,14 @@ public partial class LauncherPanel : Window
 
     private Button? _screenTab;
 
+    private static string SinceText(string? since)
+    {
+        if (!DateTime.TryParseExact(since, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            return "Tiempo en primer plano mientras usas el PC.";
+        var days = (DateTime.Today - day.Date).Days + 1;
+        return $"Contando desde el {day.ToString("d 'de' MMMM 'de' yyyy", Es)} ({(days == 1 ? "1 día" : $"{days} días")}).";
+    }
+
     private void OnScreenTabClick(object sender, RoutedEventArgs e)
     {
         _screenTab = (Button)sender;
@@ -758,20 +766,24 @@ public partial class LauncherPanel : Window
     private void RenderScreenTime()
     {
         var tab = _screenTab ?? ScreenTodayTab;
-        foreach (var t in new[] { ScreenTodayTab, ScreenWeekTab })
+        foreach (var t in new[] { ScreenTodayTab, ScreenWeekTab, ScreenTotalTab })
         {
             t.Background = t == tab ? SelectedFill : Brushes.Transparent;
             t.Foreground = t == tab ? (Brush)FindResource("TextPrimary") : (Brush)FindResource("TextSubtle");
         }
         var week = tab == ScreenWeekTab;
-        var used = RecentAppList.ScreenTime(_settings.RecentApps, DateTimeOffset.Now, week);
+        var all = tab == ScreenTotalTab;
+        var used = all ? ScreenTime.AllTime(_settings)
+            : RecentAppList.ScreenTime(_settings.RecentApps, DateTimeOffset.Now, week).Select(u => (u.App.Name, u.Minutes)).ToList();
         var total = used.Sum(u => u.Minutes);
-        var slices = used.Select((u, i) => new UsageSliceVm(u.App.Name, (long)Math.Round(u.Minutes * 60),
+        var slices = used.Select((u, i) => new UsageSliceVm(u.Name, (long)Math.Round(u.Minutes * 60),
             SliceBrushes[i % SliceBrushes.Length], AppUsage.FormatMinutes(u.Minutes), AppUsage.FormatMinutes(u.Minutes))).ToList();
-        ScreenChart.Show(slices, total > 0 ? AppUsage.FormatMinutes(total) : "0 min", week ? "esta semana" : "hoy");
+        ScreenChart.Show(slices, total > 0 ? AppUsage.FormatMinutes(total) : "0 min",
+            all ? "en total" : week ? "esta semana" : "hoy");
         ScreenLegend.ItemsSource = slices;
         ScreenEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ScreenTop.Text = used.Count == 0 ? "" : $"Más usada: {used[0].App.Name}";
+        ScreenTop.Text = used.Count == 0 ? "" : $"{(all ? "Más usada de siempre" : "Más usada")}: {used[0].Name}";
+        ScreenSince.Text = SinceText(_settings.ScreenTimeSince);
         ScreenCount.Text = used.Count == 1 ? "1 app" : $"{used.Count} apps";
     }
 

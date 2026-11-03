@@ -70,6 +70,36 @@ public static class RecentAppList
             .ToList();
 }
 
+/// <summary>All-time screen time, which outlives the app history.</summary>
+public static class ScreenTime
+{
+    public const int MaxApps = 300;
+
+    public static string KeyOf(RecentApp app) => $"{app.Kind}|{app.Target}";
+
+    public static void Add(LauncherSettings settings, RecentApp app, TimeSpan span, DateTimeOffset now)
+    {
+        if (span <= TimeSpan.Zero) return;
+        settings.ScreenTimeSince ??= now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var key = KeyOf(app);
+        if (!settings.ScreenTotals.TryGetValue(key, out var total))
+        {
+            // Full: the smallest total gives way (it is the least telling).
+            if (settings.ScreenTotals.Count >= MaxApps)
+                settings.ScreenTotals.Remove(settings.ScreenTotals.MinBy(kv => kv.Value.Minutes).Key);
+            total = new ScreenTotal();
+            settings.ScreenTotals[key] = total;
+        }
+        if (!string.IsNullOrWhiteSpace(app.Name)) total.Name = app.Name;
+        total.Minutes += span.TotalMinutes;
+    }
+
+    /// <summary>Every app's all-time minutes, most first.</summary>
+    public static List<(string Name, double Minutes)> AllTime(LauncherSettings settings) =>
+        settings.ScreenTotals.Values.Where(t => t.Minutes > 0)
+            .Select(t => (t.Name, t.Minutes)).OrderByDescending(t => t.Minutes).ToList();
+}
+
 /// <summary>
 /// How much an app is used: minutes in front, fading with a one-week half-life so habits outrank
 /// old binges. A day adds at most <see cref="DailyCapMinutes"/>, so one long session with an app

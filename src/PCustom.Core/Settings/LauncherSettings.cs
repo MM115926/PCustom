@@ -25,6 +25,13 @@ public sealed class RecentApp
     public bool Hidden { get; set; }
 }
 
+/// <summary>All-time minutes in front for one app (kept apart from the history, which drops apps).</summary>
+public sealed class ScreenTotal
+{
+    public string Name { get; set; } = "";
+    public double Minutes { get; set; }
+}
+
 /// <summary>The floating launcher square: placement, size, pins and the app-use history.</summary>
 public sealed class LauncherSettings : IFloatingSpot
 {
@@ -50,6 +57,12 @@ public sealed class LauncherSettings : IFloatingSpot
 
     public List<RecentApp> RecentApps { get; set; } = new();
 
+    /// <summary>All-time screen time per app, keyed by "Kind|Target"; clearing the history keeps it.</summary>
+    public Dictionary<string, ScreenTotal> ScreenTotals { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The day screen time started being counted (yyyy-MM-dd).</summary>
+    public string? ScreenTimeSince { get; set; }
+
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
     {
@@ -59,5 +72,16 @@ public sealed class LauncherSettings : IFloatingSpot
         PinnedSessions ??= new();
         RecentApps ??= new();
         RecentApps.RemoveAll(a => a is null || string.IsNullOrWhiteSpace(a.Target));
+        ScreenTotals = ScreenTotals is null
+            ? new(StringComparer.OrdinalIgnoreCase)
+            : new(ScreenTotals.Where(kv => kv.Value is not null && double.IsFinite(kv.Value.Minutes) && kv.Value.Minutes > 0),
+                StringComparer.OrdinalIgnoreCase);
+        // Time counted before the all-time total existed: what this week's figures still hold.
+        foreach (var a in RecentApps.Where(a => a.WeekMinutes > 0))
+        {
+            var key = PCustom.Core.Launcher.ScreenTime.KeyOf(a);
+            if (!ScreenTotals.ContainsKey(key)) ScreenTotals[key] = new ScreenTotal { Name = a.Name, Minutes = a.WeekMinutes };
+        }
+        ScreenTimeSince ??= RecentApps.Where(a => a.Day is not null).Select(a => a.Day!).Min();
     }
 }

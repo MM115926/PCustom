@@ -304,6 +304,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="ScreenTodayTab" Style="{StaticResource UsageTab}" Content="Hoy" Click="OnScreenTabClick"/>
                         <Button x:Name="ScreenWeekTab" Style="{StaticResource UsageTab}" Content="Semana" Click="OnScreenTabClick"/>
+                        <Button x:Name="ScreenTotalTab" Style="{StaticResource UsageTab}" Content="Total" Click="OnScreenTabClick"/>
                     </StackPanel>
                     <DockPanel>
                         <Grid DockPanel.Dock="Left" Width="112" Height="112" Margin="0,0,14,0">
@@ -319,8 +320,8 @@
                             <TextBlock x:Name="ScreenTop" FontSize="11.5" Foreground="{StaticResource TextPrimary}"
                                        TextWrapping="Wrap"/>
                             <TextBlock x:Name="ScreenCount" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"/>
-                            <TextBlock Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Text="Tiempo en primer plano mientras usas el PC."/>
+                            <TextBlock x:Name="ScreenSince" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
                     </DockPanel>
                     <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,6,0,0">
