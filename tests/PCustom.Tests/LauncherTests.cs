@@ -168,6 +168,34 @@ public class LauncherTests
     }
 
     [Fact]
+    public void All_time_total_outlives_the_history_and_records_its_start()
+    {
+        var s = new LauncherSettings();
+        RecentAppList.Touch(s.RecentApps, PinKind.Shortcut, @"C:\a.exe", "A", T0, out var a);
+        RecentAppList.Touch(s.RecentApps, PinKind.Shortcut, @"C:\b.exe", "B", T0, out var b);
+        ScreenTime.Add(s, a, TimeSpan.FromMinutes(10), T0);
+        ScreenTime.Add(s, b, TimeSpan.FromMinutes(30), T0.AddDays(2));
+        ScreenTime.Add(s, a, TimeSpan.FromMinutes(5), T0.AddDays(9));
+        RecentAppList.ClearHistory(s.RecentApps);
+        Assert.Equal(new[] { ("B", 30.0), ("A", 15.0) }, ScreenTime.AllTime(s));
+        Assert.Equal("2026-11-02", s.ScreenTimeSince);
+    }
+
+    [Fact]
+    public void Normalize_seeds_the_total_from_time_counted_before_it_existed()
+    {
+        var app = new RecentApp { Kind = PinKind.AppId, Target = "X!App", Name = "X" };
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(12), T0);
+        var s = new LauncherSettings { RecentApps = { app }, ScreenTotals = null! };
+        s.Normalize();
+        Assert.Equal(12, s.ScreenTotals["AppId|X!App"].Minutes, 3);
+        Assert.Equal("2026-11-02", s.ScreenTimeSince);
+        s.ScreenTotals["AppId|X!App"].Minutes = 50;
+        s.Normalize();
+        Assert.Equal(50, s.ScreenTotals["AppId|X!App"].Minutes, 3);
+    }
+
+    [Fact]
     public void Week_minutes_start_over_on_monday()
     {
         // T0 is Monday 2 November 2026.
