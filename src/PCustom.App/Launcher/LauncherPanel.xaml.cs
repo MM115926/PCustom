@@ -44,7 +44,7 @@ public partial class LauncherPanel : Window
     private const double GapDip = 6;
     private const double SlideDip = 10;
     private static readonly Duration InDuration = TimeSpan.FromMilliseconds(140);
-    private static readonly Duration OutDuration = TimeSpan.FromMilliseconds(90);
+    private static readonly Duration OutDuration = TimeSpan.FromMilliseconds(160);
     private static readonly Brush SelectedFill = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
 
     private readonly LauncherSettings _settings;
@@ -310,12 +310,16 @@ public partial class LauncherPanel : Window
         _alarmClock.Stop();
         _crypto?.Stop();
         _spotifyClock.Stop();
-        var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+        // The opening in reverse: fades while sliding back toward the square.
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = ease };
         fade.Completed += (_, _) =>
         {
             if (!_shown) Hide();
         };
         Root.BeginAnimation(OpacityProperty, fade);
+        Slide.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(_openLeft ? SlideDip : -SlideDip, OutDuration) { EasingFunction = ease });
     }
 
     // Next to the square on the open side, top-aligned with it; kept inside the work area as the
