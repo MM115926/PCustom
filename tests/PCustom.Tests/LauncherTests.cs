@@ -152,6 +152,35 @@ public class LauncherTests
     }
 
     [Fact]
+    public void Hidden_apps_leave_the_menu_but_keep_their_time_and_survive_clearing()
+    {
+        var apps = new List<RecentApp>
+        {
+            new() { Target = "1", Name = "hidden", Hidden = true },
+            new() { Target = "2", Name = "shown" },
+        };
+        AppUsage.Accrue(apps[0], TimeSpan.FromMinutes(50), T0);
+        AppUsage.Accrue(apps[1], TimeSpan.FromMinutes(5), T0);
+        Assert.Equal(new[] { "shown" }, RecentAppList.Visible(apps, 8, T0).Select(a => a.Name));
+        Assert.Equal(new[] { "hidden", "shown" }, RecentAppList.ScreenTime(apps, T0, week: false).Select(x => x.App.Name));
+        RecentAppList.ClearHistory(apps);
+        Assert.Equal(new[] { "hidden" }, apps.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void Week_minutes_start_over_on_monday()
+    {
+        // T0 is Monday 2 November 2026.
+        var app = new RecentApp();
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(20), T0.AddDays(-1));
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(15), T0);
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(10), T0.AddDays(3));
+        Assert.Equal(25, AppUsage.MinutesThisWeek(app, T0.AddDays(3)), 3);
+        Assert.Equal(0, AppUsage.MinutesThisWeek(app, T0.AddDays(7)));
+        Assert.Empty(RecentAppList.ScreenTime(new[] { app }, T0.AddDays(7), week: true));
+    }
+
+    [Fact]
     public void Use_fades_by_half_each_week_and_today_resets_at_midnight()
     {
         var app = new RecentApp();

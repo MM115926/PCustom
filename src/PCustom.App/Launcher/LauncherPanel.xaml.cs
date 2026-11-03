@@ -23,7 +23,8 @@ internal sealed record UsageSliceVm(string Name, long Tokens, Brush Brush, strin
 
 internal sealed record ProjectVm(string Cwd, string Name, string Detail);
 
-internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip);
+internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip,
+    string Key, string Tip);
 
 /// <summary>
 /// The launcher's menu: a card of categories next to the square; hovering one unfolds its list
@@ -57,6 +58,7 @@ public partial class LauncherPanel : Window
     private Button? _category;
     private int _loadVersion;
     private readonly SpotifyMedia _spotify;
+    private readonly DigitKeyHook _keys;
     // Moves the progress bar between Spotify's own position updates while the song plays.
     private readonly DispatcherTimer _spotifyClock = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
@@ -72,6 +74,8 @@ public partial class LauncherPanel : Window
         SpotifyRow.MouseEnter += (_, _) => ShowCategory(SpotifyRow);
         ProjectsRow.MouseEnter += (_, _) => ShowCategory(ProjectsRow);
         UsageRow.MouseEnter += (_, _) => ShowCategory(UsageRow);
+        ScreenRow.MouseEnter += (_, _) => ShowCategory(ScreenRow);
+        _keys = new DigitKeyHook(OnDigit);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
         {
@@ -135,6 +139,7 @@ public partial class LauncherPanel : Window
             new DoubleAnimation(_openLeft ? SlideDip : -SlideDip, 0, InDuration) { EasingFunction = ease });
         _anyButtonWasDown = true;
         _clickWatch.Start();
+        _keys.Start();
         RefreshUsage();
     }
 
@@ -222,9 +227,7 @@ public partial class LauncherPanel : Window
 
         if (_usage is not { } usage)
         {
-            DrawDonut(Array.Empty<(long, Brush)>());
-            DonutTotal.Text = "…";
-            DonutCaption.Text = "leyendo";
+            ClaudeChart.Show(Array.Empty<UsageSliceVm>(), "…", "leyendo");
             UsageLegend.ItemsSource = null;
             UsageEmpty.Visibility = Visibility.Collapsed;
             UsageSessions.Text = "";
@@ -235,10 +238,7 @@ public partial class LauncherPanel : Window
             : tab == UsageTotalTab ? (usage.Breakdown.Total, usage.Summary.Total, "en total")
             : (usage.Breakdown.Week, usage.Summary.Week, "esta semana");
         var slices = Slices(projects);
-        _slices = slices;
-        DrawDonut(slices.Select(s => (s.Tokens, s.Brush)).ToList());
-        _donutTotal = ClaudeUsage.FormatTokens(period.Tokens, Es);
-        ShowSlice(null);
+        ClaudeChart.Show(slices, ClaudeUsage.FormatTokens(period.Tokens, Es), "tokens");
         UsageLegend.ItemsSource = slices;
         UsageEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UsageSessions.Text = $"{Sessions(period.Sessions)} {label} · {Projects(slices.Count)}";
@@ -259,100 +259,29 @@ public partial class LauncherPanel : Window
         return pct < 1 ? "<1 %" : string.Format(Es, "{0:0} %", pct);
     }
 
-    private List<UsageSliceVm> _slices = new();
-    private readonly List<System.Windows.Shapes.Shape> _sliceShapes = new();
-    private string _donutTotal = "";
-    private static readonly Duration HoverSpeed = TimeSpan.FromMilliseconds(140);
+    private DonutChart? _claudeChart;
+    private DonutChart? _screenChart;
 
+    private DonutChart ClaudeChart => _claudeChart ??=
+        new DonutChart(Donut, DonutTotal, DonutCaption, (Brush)FindResource("Divider"), (Brush)FindResource("TextSubtle"));
+
+    private DonutChart ScreenChart => _screenChart ??=
+        new DonutChart(ScreenDonut, ScreenTotal, ScreenCaption, (Brush)FindResource("Divider"), (Brush)FindResource("TextSubtle"));
+
+    // Legend rows of either card: the row lights its own chart's slice.
     private void OnLegendEnter(object sender, MouseEventArgs e)
     {
         if (sender is Border row) row.Background = SelectedFill;
-        ShowSlice((sender as FrameworkElement)?.DataContext as UsageSliceVm);
+        if ((sender as FrameworkElement)?.DataContext is UsageSliceVm slice) ChartOf(slice).Focus(slice);
     }
 
     private void OnLegendLeave(object sender, MouseEventArgs e)
     {
         if (sender is Border row) row.Background = Brushes.Transparent;
-        ShowSlice(null);
+        if ((sender as FrameworkElement)?.DataContext is UsageSliceVm slice) ChartOf(slice).Focus(null);
     }
 
-    // One project in focus: its slice stays bright and thicker, the others fade, and the middle names it.
-    private void ShowSlice(UsageSliceVm? slice)
-    {
-        var index = slice is null ? -1 : _slices.IndexOf(slice);
-        for (var i = 0; i < _sliceShapes.Count; i++)
-        {
-            var shape = _sliceShapes[i];
-            shape.BeginAnimation(OpacityProperty, new DoubleAnimation(index < 0 || i == index ? 1 : 0.25, HoverSpeed));
-            shape.BeginAnimation(System.Windows.Shapes.Shape.StrokeThicknessProperty,
-                new DoubleAnimation(i == index ? DonutThickness + 4 : DonutThickness, HoverSpeed));
-        }
-        if (slice is null)
-        {
-            DonutTotal.Text = _donutTotal;
-            DonutCaption.Text = "tokens";
-            DonutCaption.Foreground = (Brush)FindResource("TextSubtle");
-            return;
-        }
-        DonutTotal.Text = ClaudeUsage.FormatTokens(slice.Tokens, Es);
-        DonutCaption.Text = slice.Name.Length > 14 ? slice.Name[..13] + "…" : slice.Name;
-        DonutCaption.Foreground = slice.Brush;
-    }
-
-    private const double DonutThickness = 14;
-
-    private void DrawDonut(IReadOnlyList<(long Tokens, Brush Brush)> slices)
-    {
-        Donut.Children.Clear();
-        _sliceShapes.Clear();
-        const double size = 112, thickness = DonutThickness, gap = 0.035;
-        var radius = (size - thickness) / 2;
-        var center = new Point(size / 2, size / 2);
-        Donut.Children.Add(new System.Windows.Shapes.Ellipse
-        {
-            Width = size - thickness, Height = size - thickness, StrokeThickness = thickness,
-            Stroke = (Brush)FindResource("Divider"),
-            Margin = new Thickness(thickness / 2),
-        });
-        var total = slices.Sum(s => (double)s.Tokens);
-        if (total <= 0) return;
-        var angle = -Math.PI / 2;
-        foreach (var (tokens, brush) in slices)
-        {
-            var sweep = 2 * Math.PI * tokens / total;
-            if (slices.Count == 1)
-            {
-                var ring = new System.Windows.Shapes.Ellipse
-                {
-                    Width = size - thickness, Height = size - thickness, StrokeThickness = thickness,
-                    Stroke = brush, Margin = new Thickness(thickness / 2),
-                };
-                Donut.Children.Add(ring);
-                _sliceShapes.Add(ring);
-                break;
-            }
-            // A thin gap between slices, unless the slice is too small to keep one.
-            var trim = Math.Min(gap, sweep / 4);
-            var from = angle + trim / 2;
-            var to = angle + sweep - trim / 2;
-            var figure = new PathFigure { StartPoint = PointAt(center, radius, from) };
-            figure.Segments.Add(new ArcSegment(PointAt(center, radius, to), new Size(radius, radius), 0,
-                to - from > Math.PI, SweepDirection.Clockwise, true));
-            var path = new System.Windows.Shapes.Path
-            {
-                Data = new PathGeometry(new[] { figure }), Stroke = brush, StrokeThickness = thickness,
-            };
-            var index = _sliceShapes.Count;
-            path.MouseEnter += (_, _) => ShowSlice(index < _slices.Count ? _slices[index] : null);
-            path.MouseLeave += (_, _) => ShowSlice(null);
-            Donut.Children.Add(path);
-            _sliceShapes.Add(path);
-            angle += sweep;
-        }
-    }
-
-    private static Point PointAt(Point center, double radius, double angle) =>
-        new(center.X + radius * Math.Cos(angle), center.Y + radius * Math.Sin(angle));
+    private DonutChart ChartOf(UsageSliceVm slice) => ScreenChart.Owns(slice) ? ScreenChart : ClaudeChart;
 
     private static (string Line, string Renew) LimitLines(string name, LimitWindow? window, DateTimeOffset now)
     {
@@ -370,6 +299,7 @@ public partial class LauncherPanel : Window
         if (!_shown) return;
         _shown = false;
         _clickWatch.Stop();
+        _keys.Stop();
         _spotifyClock.Stop();
         var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
         fade.Completed += (_, _) =>
@@ -452,9 +382,11 @@ public partial class LauncherPanel : Window
         var projects = row == ProjectsRow;
         var apps = row == AppsRow;
         var usage = row == UsageRow;
+        var screen = row == ScreenRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : "Apps más usadas";
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
+        ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -464,6 +396,7 @@ public partial class LauncherPanel : Window
         else if (spotify) RenderSpotify();
         else if (projects) LoadProjects();
         else if (usage) RenderUsage();
+        else if (screen) RenderScreenTime();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -481,6 +414,7 @@ public partial class LauncherPanel : Window
         SpotifyRow.Background = row == SpotifyRow ? SelectedFill : Brushes.Transparent;
         ProjectsRow.Background = row == ProjectsRow ? SelectedFill : Brushes.Transparent;
         UsageRow.Background = row == UsageRow ? SelectedFill : Brushes.Transparent;
+        ScreenRow.Background = row == ScreenRow ? SelectedFill : Brushes.Transparent;
     }
 
     // ---- Projects: the folders Claude Code has worked in ----
@@ -661,16 +595,45 @@ public partial class LauncherPanel : Window
 
     // ---- Most used apps ----
 
+    private List<RecentApp> VisibleApps() => RecentAppList.Visible(_settings.RecentApps, AppCount, DateTimeOffset.Now);
+
     private void RenderApps()
     {
         var now = DateTimeOffset.Now;
-        var items = RecentAppList.Visible(_settings.RecentApps, AppCount, now)
-            .Select(a => new AppVm(a, a.Name, a.Pinned ? "Fijada" : UseText(a, now), IconFor(a),
-                a.Pinned ? UnpinGlyph : PinGlyph, a.Pinned ? "Desfijar" : "Fijar arriba"))
+        var items = VisibleApps()
+            .Select((a, i) => new AppVm(a, a.Name, a.Pinned ? "Fijada" : UseText(a, now), IconFor(a),
+                a.Pinned ? UnpinGlyph : PinGlyph, a.Pinned ? "Desfijar" : "Fijar arriba", $"{i + 1}",
+                $"{a.Name}\nTecla {i + 1} con el ratón sobre el menú · clic central: ventana nueva"))
             .ToList();
         AppList.ItemsSource = items;
         AppsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearHistoryButton.Visibility = _settings.RecentApps.Any(a => !a.Pinned) ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = _settings.RecentApps.Any(a => !a.Pinned && !a.Hidden) ? Visibility.Visible : Visibility.Collapsed;
+        var hidden = _settings.RecentApps.Count(a => a.Hidden);
+        ShowHiddenButton.Content = $"Mostrar ocultas ({hidden})";
+        ShowHiddenButton.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // An app already open comes back to the front; otherwise (or when asked for a new window) it starts.
+    private void OpenApp(RecentApp app, bool newWindow)
+    {
+        var hwnd = newWindow ? IntPtr.Zero : AppWindows.Find(app.Kind, app.Target);
+        Log.Info($"launcher: open {app.Name} ({(hwnd != IntPtr.Zero ? "existing window" : newWindow ? "new window" : "launch")})");
+        if (hwnd != IntPtr.Zero) AppWindows.Activate(hwnd);
+        else PinCatalog.Launch(new PinnedApp(app.Kind, app.Target));
+        HideMenu();
+    }
+
+    // Keys 1-8 while the pointer is on the menu (the menu never takes the keyboard focus).
+    private bool OnDigit(int digit)
+    {
+        if (!_shown) return false;
+        Native.GetCursorPos(out var p);
+        if (!IsOverCards(p)) return false;
+        var apps = VisibleApps();
+        if (digit < 1 || digit > apps.Count) return false;
+        var app = apps[digit - 1];
+        Dispatcher.BeginInvoke(() => OpenApp(app, newWindow: false));
+        return true;
     }
 
     private static string UseText(RecentApp app, DateTimeOffset now)
@@ -694,8 +657,59 @@ public partial class LauncherPanel : Window
     private void OnAppClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AppVm vm) return;
-        PinCatalog.Launch(new PinnedApp(vm.App.Kind, vm.App.Target));
-        HideMenu();
+        OpenApp(vm.App, newWindow: false);
+    }
+
+    private void OnAppMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || (sender as FrameworkElement)?.DataContext is not AppVm vm) return;
+        e.Handled = true;
+        OpenApp(vm.App, newWindow: true);
+    }
+
+    private void OnHideAppClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not AppVm vm) return;
+        vm.App.Hidden = true;
+        vm.App.Pinned = false;
+        _history.MarkDirty();
+    }
+
+    private void OnShowHiddenClick(object sender, RoutedEventArgs e)
+    {
+        foreach (var a in _settings.RecentApps) a.Hidden = false;
+        _history.MarkDirty();
+    }
+
+    // ---- Screen time: minutes each app spent in front ----
+
+    private Button? _screenTab;
+
+    private void OnScreenTabClick(object sender, RoutedEventArgs e)
+    {
+        _screenTab = (Button)sender;
+        RenderScreenTime();
+    }
+
+    private void RenderScreenTime()
+    {
+        var tab = _screenTab ?? ScreenTodayTab;
+        foreach (var t in new[] { ScreenTodayTab, ScreenWeekTab })
+        {
+            t.Background = t == tab ? SelectedFill : Brushes.Transparent;
+            t.Foreground = t == tab ? (Brush)FindResource("TextPrimary") : (Brush)FindResource("TextSubtle");
+        }
+        var week = tab == ScreenWeekTab;
+        var used = RecentAppList.ScreenTime(_settings.RecentApps, DateTimeOffset.Now, week);
+        var total = used.Sum(u => u.Minutes);
+        var slices = used.Select((u, i) => new UsageSliceVm(u.App.Name, (long)Math.Round(u.Minutes * 60),
+            SliceBrushes[i % SliceBrushes.Length], AppUsage.FormatMinutes(u.Minutes), AppUsage.FormatMinutes(u.Minutes))).ToList();
+        ScreenChart.Show(slices, total > 0 ? AppUsage.FormatMinutes(total) : "0 min", week ? "esta semana" : "hoy");
+        ScreenLegend.ItemsSource = slices;
+        ScreenEmpty.Visibility = slices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ScreenTop.Text = used.Count == 0 ? "" : $"Más usada: {used[0].App.Name}";
+        ScreenCount.Text = used.Count == 1 ? "1 app" : $"{used.Count} apps";
     }
 
     private void OnPinAppClick(object sender, RoutedEventArgs e)
@@ -723,6 +737,7 @@ public partial class LauncherPanel : Window
     protected override void OnClosed(EventArgs e)
     {
         _clickWatch.Stop();
+        _keys.Dispose();
         _spotifyClock.Stop();
         _spotify.Dispose();
         foreach (var item in _icons.Values) item.Dispose();
