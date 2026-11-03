@@ -51,7 +51,8 @@
                                                 Visibility="{Binding StackVisibility}">
                                             <TextBlock Text="{Binding Count}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
                                         </Border>
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="TitleText" Text="{Binding Title}" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                     <TextBlock x:Name="Preview" Text="{Binding Preview}" Style="{StaticResource SubtleText}"
                                                TextTrimming="CharacterEllipsis"/>
@@ -78,6 +79,14 @@
                         </ScrollViewer>
                     </Grid>
                     <DataTemplate.Triggers>
+                        <!-- Hovering a single message shows all of it (a stack opens into its list below). -->
+                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=Card}" Value="True">
+                            <Setter TargetName="Preview" Property="TextTrimming" Value="None"/>
+                            <Setter TargetName="Preview" Property="TextWrapping" Value="Wrap"/>
+                            <Setter TargetName="Preview" Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                            <Setter TargetName="TitleText" Property="TextTrimming" Value="None"/>
+                            <Setter TargetName="TitleText" Property="TextWrapping" Value="Wrap"/>
+                        </DataTrigger>
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True"/>
