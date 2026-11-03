@@ -8,9 +8,17 @@ public sealed class RecentApp
     public string Name { get; set; } = "";
     public DateTimeOffset LastUsed { get; set; }
     public bool Pinned { get; set; }
+
+    /// <summary>Use in minutes as of <see cref="ScoredAt"/>; it fades over time (see AppUsage).</summary>
+    public double Score { get; set; }
+    public DateTimeOffset ScoredAt { get; set; }
+
+    /// <summary>Minutes in front on <see cref="Day"/> (yyyy-MM-dd).</summary>
+    public double TodayMinutes { get; set; }
+    public string? Day { get; set; }
 }
 
-/// <summary>The floating launcher square: placement, size, pins and the recent-apps history.</summary>
+/// <summary>The floating launcher square: placement, size, pins and the app-use history.</summary>
 public sealed class LauncherSettings : IFloatingSpot
 {
     public const double MinSize = 10;

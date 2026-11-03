@@ -105,34 +105,64 @@ public class LauncherTests
     }
 
     [Fact]
-    public void Touch_moves_an_app_to_the_front_and_caps_the_history_without_dropping_pins()
+    public void Touch_adds_once_and_caps_the_history_dropping_the_least_used_but_never_pins()
     {
         var apps = new List<RecentApp>();
         Assert.True(RecentAppList.Touch(apps, PinKind.Shortcut, @"C:\a.exe", "A", T0));
         Assert.True(RecentAppList.Touch(apps, PinKind.AppId, "B!App", "B", T0.AddMinutes(1)));
-        Assert.True(RecentAppList.Touch(apps, PinKind.Shortcut, @"c:\A.EXE", "A", T0.AddMinutes(2)));
+        Assert.False(RecentAppList.Touch(apps, PinKind.Shortcut, @"c:\A.EXE", "A", T0.AddMinutes(2)));
         Assert.Equal(new[] { "A", "B" }, apps.Select(a => a.Name));
-        Assert.False(RecentAppList.Touch(apps, PinKind.Shortcut, @"C:\a.exe", "A", T0.AddMinutes(3)));
+        Assert.Equal(T0.AddMinutes(2), apps[0].LastUsed);
 
-        apps[^1].Pinned = true;
+        apps[1].Pinned = true;
+        AppUsage.Accrue(apps[0], TimeSpan.FromMinutes(30), T0.AddMinutes(3));
         for (var i = 0; i < RecentAppList.MaxKept + 5; i++)
             RecentAppList.Touch(apps, PinKind.Shortcut, $@"C:\{i}.exe", $"{i}", T0.AddMinutes(10 + i));
         Assert.Equal(RecentAppList.MaxKept, apps.Count);
         Assert.Contains(apps, a => a.Name == "B");
+        Assert.Contains(apps, a => a.Name == "A");
+        Assert.Contains(apps, a => a.Name == $"{RecentAppList.MaxKept + 4}");
     }
 
     [Fact]
-    public void Visible_puts_pins_first_and_clear_keeps_them()
+    public void Visible_puts_pins_first_then_the_most_used_and_clear_keeps_pins()
     {
         var apps = new List<RecentApp>
         {
-            new() { Target = "1", Name = "new", LastUsed = T0.AddHours(2) },
-            new() { Target = "2", Name = "old", LastUsed = T0 },
+            new() { Target = "1", Name = "once", LastUsed = T0.AddHours(2) },
+            new() { Target = "2", Name = "daily", LastUsed = T0 },
             new() { Target = "3", Name = "pin", LastUsed = T0.AddHours(-5), Pinned = true },
         };
-        Assert.Equal(new[] { "pin", "new" }, RecentAppList.Visible(apps, 2).Select(a => a.Name));
+        for (var d = 0; d < 5; d++) AppUsage.Accrue(apps[1], TimeSpan.FromMinutes(40), T0.AddDays(d - 5));
+        AppUsage.Accrue(apps[0], TimeSpan.FromMinutes(2), T0.AddHours(2));
+        Assert.Equal(new[] { "pin", "daily" }, RecentAppList.Visible(apps, 2, T0.AddHours(3)).Select(a => a.Name));
         RecentAppList.ClearHistory(apps);
         Assert.Equal(new[] { "pin" }, apps.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void One_long_session_does_not_outrank_an_app_used_every_day()
+    {
+        var binge = new RecentApp { Name = "binge" };
+        var daily = new RecentApp { Name = "daily" };
+        AppUsage.Accrue(binge, TimeSpan.FromHours(6), T0);
+        for (var d = 0; d < 7; d++) AppUsage.Accrue(daily, TimeSpan.FromMinutes(45), T0.AddDays(d - 6));
+        Assert.Equal(AppUsage.DailyCapMinutes, AppUsage.Score(binge, T0), 3);
+        Assert.True(AppUsage.Score(daily, T0) > AppUsage.Score(binge, T0));
+    }
+
+    [Fact]
+    public void Use_fades_by_half_each_week_and_today_resets_at_midnight()
+    {
+        var app = new RecentApp();
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(30), T0);
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(10), T0.AddMinutes(30));
+        Assert.Equal(40, AppUsage.MinutesToday(app, T0.AddMinutes(31)), 3);
+        Assert.Equal(20, AppUsage.Score(app, T0.AddMinutes(30).AddDays(AppUsage.HalfLifeDays)), 1);
+        Assert.Equal(0, AppUsage.MinutesToday(app, T0.AddDays(1)));
+        Assert.Equal("<1 min", AppUsage.FormatMinutes(0.4));
+        Assert.Equal("45 min", AppUsage.FormatMinutes(45));
+        Assert.Equal("1 h 05 min", AppUsage.FormatMinutes(65));
     }
 
     [Fact]

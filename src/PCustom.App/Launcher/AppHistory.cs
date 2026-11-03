@@ -14,12 +14,19 @@ using PCustom.Core.Settings;
 namespace PCustom.App.Launcher;
 
 /// <summary>
-/// Records the apps brought to the foreground into <see cref="LauncherSettings.RecentApps"/>. Windows
-/// keeps no clean list of opened apps, so the history starts the first time PCustom runs with it.
+/// Records the apps brought to the foreground into <see cref="LauncherSettings.RecentApps"/>, with the
+/// time each one spends in front while someone is at the PC. Windows keeps no clean list of opened
+/// apps, so the history starts the first time PCustom runs with it.
 /// </summary>
 internal sealed class AppHistory : IDisposable
 {
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(10);
+    // Time in front changes every second; it is saved now and then, not on every tick.
+    private static readonly TimeSpan UsageSaveDelay = TimeSpan.FromMinutes(5);
+    // No input for this long means nobody is looking, unless something runs full screen (a film, a game).
+    private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(5);
+    // A longer gap between ticks is sleep or a stall, not use.
+    private static readonly TimeSpan MaxTick = TimeSpan.FromSeconds(5);
 
     // Shell surfaces and helpers that take the foreground but are not apps someone opened.
     private static readonly HashSet<string> IgnoredExes = new(StringComparer.OrdinalIgnoreCase)
@@ -42,7 +49,10 @@ internal sealed class AppHistory : IDisposable
     private readonly Dictionary<string, (PinKind Kind, string Target, string Name)?> _resolved =
         new(StringComparer.OrdinalIgnoreCase);
     private IntPtr _last;
+    private (PinKind Kind, string Target, string Name)? _current;
+    private DateTime _lastTick = DateTime.UtcNow;
     private DateTime? _dirtySince;
+    private DateTime? _usageDirtySince;
 
     public AppHistory(LauncherSettings settings, Action save)
     {
@@ -64,31 +74,55 @@ internal sealed class AppHistory : IDisposable
     public void Dispose()
     {
         _timer.Stop();
-        if (_dirtySince is not null) _save();
+        if (_dirtySince is not null || _usageDirtySince is not null) _save();
     }
 
     private void Tick()
     {
-        if (_dirtySince is { } since && DateTime.UtcNow - since > SaveDelay)
+        var utc = DateTime.UtcNow;
+        var elapsed = utc - _lastTick;
+        _lastTick = utc;
+        if ((_dirtySince is { } since && utc - since > SaveDelay)
+            || (_usageDirtySince is { } usage && utc - usage > UsageSaveDelay))
         {
             _dirtySince = null;
+            _usageDirtySince = null;
             _save();
         }
 
-        var hwnd = Native.GetForegroundWindow();
-        if (hwnd == IntPtr.Zero || hwnd == _last) return;
-        _last = hwnd;
         try
         {
-            var app = Identify(hwnd);
-            if (app is not { } a) return;
-            if (RecentAppList.Touch(_settings.RecentApps, a.Kind, a.Target, a.Name, DateTimeOffset.Now)) MarkDirty();
+            var hwnd = Native.GetForegroundWindow();
+            if (hwnd != _last)
+            {
+                _last = hwnd;
+                _current = null;
+                if (hwnd != IntPtr.Zero) _current = Identify(hwnd);
+            }
+            if (_current is not { } a) return;
+            var now = DateTimeOffset.Now;
+            if (RecentAppList.Touch(_settings.RecentApps, a.Kind, a.Target, a.Name, now, out var app)) MarkDirty();
+            if (elapsed > TimeSpan.Zero && elapsed <= MaxTick && SomeoneIsThere())
+            {
+                AppUsage.Accrue(app, elapsed, now);
+                _usageDirtySince ??= utc;
+            }
         }
         catch (Exception ex)
         {
             // One unreadable window (elevated, closing, odd shell item) must not stop the history.
             Log.Error("app history", ex);
         }
+    }
+
+    private static bool SomeoneIsThere()
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return true;
+        var idle = TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));
+        if (idle < IdleAfter) return true;
+        // 2: a full-screen app, 3: full-screen Direct3D, 4: presentation mode.
+        return Native.SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
     }
 
     private (PinKind Kind, string Target, string Name)? Identify(IntPtr hwnd)
@@ -151,6 +185,16 @@ internal sealed class AppHistory : IDisposable
     }
 
     private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
