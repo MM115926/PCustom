@@ -54,7 +54,8 @@ public class LauncherTests
         Assert.Null(ClaudeSessions.ReadRunning("not json"));
     }
 
-    private static ClaudeRunning Run(string id, string status) => new(id, 1, status, @"C:\x", id);
+    private static ClaudeRunning Run(string id, string status) =>
+        new(id, int.Parse(id[1..]), status, @"C:\x", id);
 
     [Fact]
     public void Attention_alerts_when_a_working_session_stops_and_clears_when_it_works_again()
@@ -76,10 +77,33 @@ public class LauncherTests
         a.Apply(new[] { Run("s1", "busy"), Run("s2", "busy") }, T0);
         a.Apply(new[] { Run("s1", "idle"), Run("s2", "idle") }, T0);
         Assert.Equal(2, a.Waiting.Count);
-        Assert.True(a.Dismiss("s2"));
+        Assert.True(a.Dismiss(2));
         Assert.Equal((true, 0), a.Apply(new[] { Run("s2", "idle") }, T0));
         Assert.Empty(a.Waiting);
     }
+
+    [Fact]
+    public void Attention_tracks_each_process_of_a_session_resumed_twice()
+    {
+        var a = new ClaudeAttention();
+        var stale = new ClaudeRunning("s1", 10, "idle", @"C:\x", "old-tab");
+        var live = new ClaudeRunning("s1", 20, "busy", @"C:\x", "new-tab");
+        a.Apply(new[] { stale, live }, T0);
+        // The busy terminal stops: the alert names it, not the idle twin.
+        Assert.Equal((true, 1), a.Apply(new[] { stale, live with { Status = "idle" } }, T0.AddMinutes(1)));
+        var w = Assert.Single(a.Waiting);
+        Assert.Equal(20, w.Session.Pid);
+        Assert.Equal("new-tab", w.Session.Name);
+    }
+
+    [Theory]
+    [InlineData("claude", true)]
+    [InlineData("Claude", true)]
+    [InlineData("claude.exe.old.1793724427313.2788", true)]
+    [InlineData("claude-helper", false)]
+    [InlineData("node", false)]
+    public void Claude_process_names_include_one_renamed_by_an_update(string name, bool expected) =>
+        Assert.Equal(expected, ClaudeSessions.IsClaudeProcessName(name));
 
     [Fact]
     public void First_cwd_stops_at_the_first_line_naming_a_folder()

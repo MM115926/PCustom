@@ -22,7 +22,7 @@ public sealed class ClaudeModule : IWidgetModule
     private readonly ClaudeAttention _attention = new();
     private readonly ClaudeView _view;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly Dictionary<string, string> _lastStatus = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, string> _lastStatus = new();
     private bool _polling;
 
     public ClaudeModule()
@@ -32,10 +32,10 @@ public sealed class ClaudeModule : IWidgetModule
         _view = new ClaudeView(accent);
         _view.Open += vm =>
         {
-            Dismiss(vm.SessionId);
+            Dismiss(vm.Pid);
             ClaudeLauncher.Focus(vm.Pid);
         };
-        _view.Dismiss += vm => Dismiss(vm.SessionId);
+        _view.Dismiss += vm => Dismiss(vm.Pid);
         _view.LimitDismissed += () =>
         {
             if (!_limit.Dismiss()) return;
@@ -100,16 +100,16 @@ public sealed class ClaudeModule : IWidgetModule
     {
         foreach (var r in running)
         {
-            if (_lastStatus.TryGetValue(r.SessionId, out var last) && last == r.Status) continue;
-            _lastStatus[r.SessionId] = r.Status;
+            if (_lastStatus.TryGetValue(r.Pid, out var last) && last == r.Status) continue;
+            _lastStatus[r.Pid] = r.Status;
             Log.Info($"claude session {r.Name}: status '{r.Status}'");
         }
     }
 
-    private void Dismiss(string sessionId)
+    private void Dismiss(int pid)
     {
         var hadPending = HasPending;
-        if (!_attention.Dismiss(sessionId)) return;
+        if (!_attention.Dismiss(pid)) return;
         Render();
         if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
     }

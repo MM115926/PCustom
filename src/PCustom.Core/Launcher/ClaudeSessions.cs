@@ -110,6 +110,14 @@ public static partial class ClaudeSessions
         }
     }
 
+    /// <summary>
+    /// Whether a process name is Claude Code's. An update while it runs renames the running exe to
+    /// <c>claude.exe.old.&lt;time&gt;.&lt;pid&gt;</c>, and the process keeps that name until it exits.
+    /// </summary>
+    public static bool IsClaudeProcessName(string name) =>
+        name.Equals("claude", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("claude.exe.old.", StringComparison.OrdinalIgnoreCase);
+
     private static string Text(JsonElement obj, string property) =>
         obj.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
 

@@ -7,9 +7,13 @@ public sealed record ClaudeWaiting(ClaudeRunning Session, DateTimeOffset Since);
 /// stopped (finished its turn, or waits for an answer or a permission). It stays listed until the
 /// session works again, its process ends, or the user dismisses it.
 /// </summary>
+/// <remarks>
+/// Tracked per process, not per session id: resuming one session in two terminals gives two
+/// processes with the same id, and each must alert (and be named) on its own.
+/// </remarks>
 public sealed class ClaudeAttention
 {
-    private Dictionary<string, bool>? _wasBusy;
+    private Dictionary<int, bool>? _wasBusy;
     private readonly List<ClaudeWaiting> _waiting = new();
 
     public IReadOnlyList<ClaudeWaiting> Waiting => _waiting;
@@ -21,19 +25,17 @@ public sealed class ClaudeAttention
     public (bool Changed, int Added) Apply(IReadOnlyList<ClaudeRunning> running, DateTimeOffset now)
     {
         var firstRun = _wasBusy is null;
-        var previous = _wasBusy ?? new Dictionary<string, bool>();
-        _wasBusy = running.GroupBy(r => r.SessionId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Any(r => r.IsBusy), StringComparer.OrdinalIgnoreCase);
+        var previous = _wasBusy ?? new Dictionary<int, bool>();
+        _wasBusy = running.GroupBy(r => r.Pid).ToDictionary(g => g.Key, g => g.Any(r => r.IsBusy));
 
-        var removed = _waiting.RemoveAll(w => !_wasBusy.TryGetValue(w.Session.SessionId, out var busy) || busy);
+        var removed = _waiting.RemoveAll(w => !_wasBusy.TryGetValue(w.Session.Pid, out var busy) || busy);
         var added = 0;
         if (!firstRun)
         {
             foreach (var r in running)
             {
-                if (r.IsBusy || !previous.TryGetValue(r.SessionId, out var wasBusy) || !wasBusy) continue;
-                if (_waiting.Any(w => string.Equals(w.Session.SessionId, r.SessionId, StringComparison.OrdinalIgnoreCase)))
-                    continue;
+                if (r.IsBusy || !previous.TryGetValue(r.Pid, out var wasBusy) || !wasBusy) continue;
+                if (_waiting.Any(w => w.Session.Pid == r.Pid)) continue;
                 _waiting.Insert(0, new ClaudeWaiting(r, now));
                 added++;
             }
@@ -41,6 +43,5 @@ public sealed class ClaudeAttention
         return (removed > 0 || added > 0, added);
     }
 
-    public bool Dismiss(string sessionId) =>
-        _waiting.RemoveAll(w => string.Equals(w.Session.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)) > 0;
+    public bool Dismiss(int pid) => _waiting.RemoveAll(w => w.Session.Pid == pid) > 0;
 }
