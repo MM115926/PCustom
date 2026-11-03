@@ -135,7 +135,7 @@ internal sealed class AppHistory : IDisposable
         if (IgnoredClasses.Contains(cls.ToString())) return null;
         Native.GetWindowThreadProcessId(hwnd, out var pid);
         if (pid == Environment.ProcessId) return null;
-        var exe = ExePath(pid);
+        var exe = AppWindows.ExePath(pid);
         if (exe is null || IgnoredExes.Contains(Path.GetFileName(exe))) return null;
 
         var appId = TaskbarGrouping.EffectiveAppId(ShellHelper.GetAppUserModelIdForHandle(hwnd), exe);
@@ -168,24 +168,6 @@ internal sealed class AppHistory : IDisposable
             string.IsNullOrWhiteSpace(description) ? Path.GetFileNameWithoutExtension(exe) : description.Trim());
     }
 
-    private static string? ExePath(uint pid)
-    {
-        var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
-        if (process == IntPtr.Zero) return null;
-        try
-        {
-            var buffer = new StringBuilder(1024);
-            var size = buffer.Capacity;
-            return QueryFullProcessImageName(process, 0, buffer, ref size) ? buffer.ToString() : null;
-        }
-        finally
-        {
-            CloseHandle(process);
-        }
-    }
-
-    private const uint ProcessQueryLimitedInformation = 0x1000;
-
     [StructLayout(LayoutKind.Sequential)]
     private struct LASTINPUTINFO
     {
@@ -195,13 +177,4 @@ internal sealed class AppHistory : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr handle);
 }

@@ -3,7 +3,7 @@ using PCustom.Core.Settings;
 
 namespace PCustom.Core.Launcher;
 
-/// <summary>The launcher's app history, ranked by use; pinned entries are never dropped for space.</summary>
+/// <summary>The launcher's app history, ranked by use; pinned and hidden entries are never dropped for space.</summary>
 public static class RecentAppList
 {
     public const int MaxKept = 30;
@@ -40,7 +40,7 @@ public static class RecentAppList
         while (apps.Count > MaxKept)
         {
             var keep = found;
-            var drop = apps.Where(a => !a.Pinned && a != keep).MinBy(a => (AppUsage.Score(a, now), a.LastUsed));
+            var drop = apps.Where(a => !a.Pinned && !a.Hidden && a != keep).MinBy(a => (AppUsage.Score(a, now), a.LastUsed));
             if (drop is null) break;
             apps.Remove(drop);
         }
@@ -51,16 +51,23 @@ public static class RecentAppList
     public static List<RecentApp> Visible(IEnumerable<RecentApp> apps, int count, DateTimeOffset now)
     {
         var list = apps.ToList();
-        var pinned = list.Where(a => a.Pinned).ToList();
-        var used = list.Where(a => !a.Pinned)
+        var pinned = list.Where(a => a.Pinned && !a.Hidden).ToList();
+        var used = list.Where(a => !a.Pinned && !a.Hidden)
             .OrderByDescending(a => AppUsage.Score(a, now))
             .ThenByDescending(a => a.LastUsed)
             .Take(Math.Max(0, count - pinned.Count));
         return pinned.Concat(used).ToList();
     }
 
-    /// <summary>Forgets the unpinned history.</summary>
-    public static void ClearHistory(List<RecentApp> apps) => apps.RemoveAll(a => !a.Pinned);
+    /// <summary>Forgets the history except pins and hidden apps (hiding is meant to last).</summary>
+    public static void ClearHistory(List<RecentApp> apps) => apps.RemoveAll(a => !a.Pinned && !a.Hidden);
+
+    /// <summary>Apps with time in front today or this week, most first (hidden ones included).</summary>
+    public static List<(RecentApp App, double Minutes)> ScreenTime(IEnumerable<RecentApp> apps, DateTimeOffset now, bool week) =>
+        apps.Select(a => (a, week ? AppUsage.MinutesThisWeek(a, now) : AppUsage.MinutesToday(a, now)))
+            .Where(x => x.Item2 > 0)
+            .OrderByDescending(x => x.Item2)
+            .ToList();
 }
 
 /// <summary>
@@ -92,6 +99,13 @@ public static class AppUsage
         var minutes = span.TotalMinutes;
         var counted = Math.Clamp(DailyCapMinutes - app.TodayMinutes, 0, minutes);
         app.TodayMinutes += minutes;
+        var week = WeekOf(now);
+        if (app.Week != week)
+        {
+            app.Week = week;
+            app.WeekMinutes = 0;
+        }
+        app.WeekMinutes += minutes;
         app.Score = Score(app, now) + counted;
         app.ScoredAt = now;
         app.LastUsed = now;
@@ -100,6 +114,9 @@ public static class AppUsage
     public static double MinutesToday(RecentApp app, DateTimeOffset now) =>
         app.Day == DayOf(now) ? app.TodayMinutes : 0;
 
+    public static double MinutesThisWeek(RecentApp app, DateTimeOffset now) =>
+        app.Week == WeekOf(now) ? app.WeekMinutes : 0;
+
     /// <summary>"1 h 05 min", "12 min"; under a minute reads "<1 min".</summary>
     public static string FormatMinutes(double minutes)
     {
@@ -107,6 +124,9 @@ public static class AppUsage
         var total = (int)Math.Round(minutes);
         return total < 60 ? $"{total} min" : $"{total / 60} h {total % 60:00} min";
     }
+
+    private static string WeekOf(DateTimeOffset t) =>
+        DayOf(t.AddDays(-(((int)t.DayOfWeek + 6) % 7)));
 
     private static string DayOf(DateTimeOffset t) => t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
