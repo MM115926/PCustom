@@ -41,6 +41,12 @@
                                Foreground="{StaticResource TextPrimary}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Button>
+                <Button x:Name="SearchButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
+                        ToolTip="Buscar" Click="OnSearchClick">
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{StaticResource TextPrimary}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>

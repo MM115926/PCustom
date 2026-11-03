@@ -775,6 +775,8 @@ public partial class DockWindow : Window
 
     private void OnClockClick(object sender, RoutedEventArgs e) => ShellHelper.ShowNotificationCenter();
 
+    private void OnSearchClick(object sender, RoutedEventArgs e) => ShellKeys.OpenSearch();
+
     private void OnOverflowClick(object sender, RoutedEventArgs e) =>
         OverflowRow.Visibility = OverflowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
