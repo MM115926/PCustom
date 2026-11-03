@@ -153,7 +153,7 @@ internal static class ClaudeLauncher
         try
         {
             using var p = Process.GetProcessById(pid);
-            return !p.HasExited && p.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase);
+            return !p.HasExited && ClaudeSessions.IsClaudeProcessName(p.ProcessName);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
                                        or System.ComponentModel.Win32Exception)
