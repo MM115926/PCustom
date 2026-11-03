@@ -16,6 +16,13 @@ public sealed class RecentApp
     /// <summary>Minutes in front on <see cref="Day"/> (yyyy-MM-dd).</summary>
     public double TodayMinutes { get; set; }
     public string? Day { get; set; }
+
+    /// <summary>Minutes in front in the week starting on <see cref="Week"/> (a Monday, yyyy-MM-dd).</summary>
+    public double WeekMinutes { get; set; }
+    public string? Week { get; set; }
+
+    /// <summary>Never offered in the menu, though its time still counts; survives clearing the history.</summary>
+    public bool Hidden { get; set; }
 }
 
 /// <summary>The floating launcher square: placement, size, pins and the app-use history.</summary>
