@@ -111,6 +111,15 @@
                         <TextBlock Text="Spotify" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
+                <Button x:Name="CryptoRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE9D2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Cripto" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
 
                 <!-- Claude Code at a glance: plan use left (battery-like bars) and today's tokens. -->
                 <Border x:Name="UsageFooter" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0"
@@ -335,6 +344,35 @@
                             </ScrollViewer>
                         </Grid>
                     </Border>
+                </StackPanel>
+
+                <!-- Crypto: euro price and the last 24 hours, green up, red down. -->
+                <StackPanel x:Name="CryptoPanel" Visibility="Collapsed" Margin="6,0,6,4" MinWidth="230">
+                    <ItemsControl x:Name="CryptoList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4">
+                                    <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="14"
+                                            Background="{Binding CoinBrush}" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding Letter}" FontWeight="Bold" FontSize="12" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Price}" FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right"/>
+                                        <TextBlock Text="{Binding Change}" FontSize="11" Foreground="{Binding ChangeBrush}"
+                                                   HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock Text="{Binding Symbol}" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="CryptoStatus" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                               TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <StackPanel x:Name="SpotifyPanel" Visibility="Collapsed" Margin="6,0,6,4">
