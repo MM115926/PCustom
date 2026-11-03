@@ -21,6 +21,9 @@ internal sealed record SessionVm(ClaudeSession Session, string Title, string Det
 
 internal sealed record UsageSliceVm(string Name, long Tokens, Brush Brush, string Share, string Detail);
 
+internal sealed record CryptoVm(string Name, string Symbol, string Letter, Brush CoinBrush, string Price, string Change,
+    Brush ChangeBrush);
+
 internal sealed record ProjectVm(string Cwd, string Name, string Detail);
 
 internal sealed record AppVm(RecentApp App, string Name, string When, ShellItem Item, string PinGlyph, string PinTip,
@@ -75,6 +78,7 @@ public partial class LauncherPanel : Window
         ProjectsRow.MouseEnter += (_, _) => ShowCategory(ProjectsRow);
         UsageRow.MouseEnter += (_, _) => ShowCategory(UsageRow);
         ScreenRow.MouseEnter += (_, _) => ShowCategory(ScreenRow);
+        CryptoRow.MouseEnter += (_, _) => ShowCategory(CryptoRow);
         _keys = new DigitKeyHook(OnDigit);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
@@ -383,10 +387,12 @@ public partial class LauncherPanel : Window
         var apps = row == AppsRow;
         var usage = row == UsageRow;
         var screen = row == ScreenRow;
+        var crypto = row == CryptoRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : "Apps más usadas";
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
+        CryptoPanel.Visibility = crypto ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -397,6 +403,7 @@ public partial class LauncherPanel : Window
         else if (projects) LoadProjects();
         else if (usage) RenderUsage();
         else if (screen) RenderScreenTime();
+        else if (crypto) LoadCrypto();
         else RenderApps();
 
         SubCard.Visibility = Visibility.Visible;
@@ -415,6 +422,7 @@ public partial class LauncherPanel : Window
         ProjectsRow.Background = row == ProjectsRow ? SelectedFill : Brushes.Transparent;
         UsageRow.Background = row == UsageRow ? SelectedFill : Brushes.Transparent;
         ScreenRow.Background = row == ScreenRow ? SelectedFill : Brushes.Transparent;
+        CryptoRow.Background = row == CryptoRow ? SelectedFill : Brushes.Transparent;
     }
 
     // ---- Projects: the folders Claude Code has worked in ----
@@ -680,6 +688,36 @@ public partial class LauncherPanel : Window
     {
         foreach (var a in _settings.RecentApps) a.Hidden = false;
         _history.MarkDirty();
+    }
+
+    // ---- Crypto ----
+
+    private static readonly CryptoReader Crypto = new();
+    private static readonly Brush Up = Frozen(Color.FromRgb(0x3F, 0xB9, 0x50));
+    private static readonly Brush Down = Frozen(Color.FromRgb(0xE5, 0x53, 0x4B));
+    private static readonly Dictionary<string, Brush> CoinBrushes = new()
+    {
+        ["BTC"] = Frozen(Color.FromRgb(0xF7, 0x93, 0x1A)),
+        ["ETH"] = Frozen(Color.FromRgb(0x62, 0x7E, 0xEA)),
+        ["SOL"] = Frozen(Color.FromRgb(0x99, 0x45, 0xFF)),
+    };
+
+    private async void LoadCrypto()
+    {
+        RenderCrypto(loading: Crypto.FetchedAt is null);
+        if (await Crypto.RefreshAsync() && _shown && _category == CryptoRow) RenderCrypto(loading: false);
+    }
+
+    private void RenderCrypto(bool loading)
+    {
+        CryptoList.ItemsSource = Crypto.Quotes.Select(q => new CryptoVm(q.Coin.Name, q.Coin.Symbol, q.Coin.Symbol[..1],
+            CoinBrushes.GetValueOrDefault(q.Coin.Symbol, SliceBrushes[0]), CryptoPrices.FormatPrice(q.Price, Es),
+            q.Change24h is { } c ? (c >= 0 ? "\u25B2 " : "\u25BC ") + CryptoPrices.FormatChange(c, Es) : "—",
+            q.Change24h is >= 0 ? Up : q.Change24h is < 0 ? Down : (Brush)FindResource("TextSubtle"))).ToList();
+        CryptoStatus.Text = loading ? "Cargando precios…"
+            : Crypto.LastFailed && Crypto.FetchedAt is null ? "No se pudieron cargar los precios (¿sin conexión?)."
+            : Crypto.LastFailed ? $"Sin conexión: precios de las {Crypto.FetchedAt:HH:mm}."
+            : $"Actualizado a las {Crypto.FetchedAt:HH:mm} · CoinGecko, en euros";
     }
 
     // ---- Screen time: minutes each app spent in front ----
