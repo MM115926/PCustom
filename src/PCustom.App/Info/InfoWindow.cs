@@ -103,9 +103,7 @@ internal sealed class InfoWindow : Window
             Background = _fill, BorderBrush = Frozen(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 7, 12, 8), Cursor = Cursors.SizeAll,
             Child = row, LayoutTransform = _scale,
-            ToolTip = "Arrastra para mover · rueda: tamaño · Mayús + rueda: opacidad · doble clic: centrar",
         };
-        ToolTipService.SetInitialShowDelay(_card, 1200);
         _root = new StackPanel();
         _root.Children.Add(_card);
         Content = _root;
