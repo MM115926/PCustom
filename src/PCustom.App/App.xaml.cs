@@ -63,16 +63,19 @@ public partial class App : Application
         {
             Log.Error("fatal", args.ExceptionObject as Exception ?? new InvalidOperationException("non-exception throw"));
             TaskbarRecovery.EmergencyShow();
+            PCustom.App.Osd.NativeVolumeFlyout.Restore();
         };
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             if (_dock?.IsRunning == true) TaskbarRecovery.EmergencyShow();
+            PCustom.App.Osd.NativeVolumeFlyout.Restore();
         };
         SessionEnding += (_, _) =>
         {
             Log.Info("session ending");
             _exitRequested = true;
             _launcher?.Flush();
+            PCustom.App.Osd.NativeVolumeFlyout.Restore();
             _dock?.Stop();
         };
 
