@@ -199,6 +199,8 @@ public partial class ClockWindow : Window
     private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private static readonly Brush MicBrush = Frozen(Color.FromRgb(0xFF, 0xB9, 0x00));
     private static readonly Brush CameraBrush = Frozen(Color.FromRgb(0x3F, 0xD0, 0x7A));
+    private static readonly Duration UseFade = TimeSpan.FromMilliseconds(250);
+    private bool _useShown;
 
     // A small pill under the time, as wide as it needs: an amber microphone, a green camera, each
     // with the app using it. Its room stays when empty, so the clock keeps its place.
@@ -206,18 +208,55 @@ public partial class ClockWindow : Window
     {
         var size = _settings.Size;
         var font = Math.Max(10, Math.Round(size * 0.3));
-        UseItems.Children.Clear();
-        Add("", MicBrush, DeviceUse.MicrophoneShown);
-        Add("", CameraBrush, DeviceUse.CameraShown);
         UseRow.Background = _fill;
         UseRow.CornerRadius = new CornerRadius(font);
         UseRow.Padding = new Thickness(Math.Round(font * 0.8), Math.Round(font * 0.25), Math.Round(font * 0.8), Math.Round(font * 0.3));
         UseRow.Margin = new Thickness(0, Math.Round(size * 0.12), 0, 0);
         UseRow.BorderBrush = Card.BorderBrush;
         UseRow.BorderThickness = Card.BorderThickness;
-        UseRow.Visibility = UseItems.Children.Count > 0 ? Visibility.Visible : Visibility.Hidden;
+
+        var mic = DeviceUse.MicrophoneShown;
+        var camera = DeviceUse.CameraShown;
+        if (mic.Count == 0 && camera.Count == 0)
+        {
+            if (_useShown)
+            {
+                // Fades out with what it showed; emptied only once gone.
+                _useShown = false;
+                var fade = new DoubleAnimation(0, UseFade);
+                fade.Completed += (_, _) =>
+                {
+                    if (_useShown) return;
+                    UseRow.Visibility = Visibility.Hidden;
+                    Placeholder();
+                };
+                UseRow.BeginAnimation(OpacityProperty, fade);
+            }
+            else if (UseRow.Visibility != Visibility.Visible)
+            {
+                Placeholder();
+            }
+            return;
+        }
+        UseItems.Children.Clear();
+        Add("", MicBrush, mic);
+        Add("", CameraBrush, camera);
+        if (_useShown) return;
+        _useShown = true;
+        if (UseRow.Visibility != Visibility.Visible)
+        {
+            UseRow.BeginAnimation(OpacityProperty, null);
+            UseRow.Opacity = 0;
+            UseRow.Visibility = Visibility.Visible;
+        }
+        UseRow.BeginAnimation(OpacityProperty, new DoubleAnimation(1, UseFade));
+
         // Something to measure while hidden, so the kept room matches the shown pill.
-        if (UseItems.Children.Count == 0) Add("", MicBrush, new[] { " " });
+        void Placeholder()
+        {
+            UseItems.Children.Clear();
+            Add("", MicBrush, new[] { " " });
+        }
 
         void Add(string glyph, Brush brush, IReadOnlyList<string> apps)
         {
