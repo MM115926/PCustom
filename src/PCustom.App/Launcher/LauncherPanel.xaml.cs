@@ -84,6 +84,9 @@ public partial class LauncherPanel : Window
         CryptoRow.MouseEnter += (_, _) => ShowCategory(CryptoRow);
         AlarmsRow.MouseEnter += (_, _) => ShowCategory(AlarmsRow);
         NoteRow.MouseEnter += (_, _) => ShowCategory(NoteRow);
+        ChronoRow.MouseEnter += (_, _) => ShowCategory(ChronoRow);
+        _chronoTick.Tick += (_, _) => RenderChronoTime();
+        ChronoClock.Changed += ShowChronoRow;
         _noteSave.Tick += (_, _) =>
         {
             _noteSave.Stop();
@@ -321,6 +324,7 @@ public partial class LauncherPanel : Window
         _alarmClock.Stop();
         _crypto?.Stop();
         _spotifyClock.Stop();
+        _chronoTick.Stop();
         // The opening in reverse: fades while sliding back toward the square.
         var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
         var fade = new DoubleAnimation(0, OutDuration) { EasingFunction = ease };
@@ -410,18 +414,21 @@ public partial class LauncherPanel : Window
         var crypto = row == CryptoRow;
         var alarms = row == AlarmsRow;
         var note = row == NoteRow;
+        var chrono = row == ChronoRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : note ? "Nota rápida" : "Apps más usadas";
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : note ? "Nota rápida" : chrono ? "Cronómetro" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
         CryptoPanel.Visibility = crypto ? Visibility.Visible : Visibility.Collapsed;
         AlarmsPanel.Visibility = alarms ? Visibility.Visible : Visibility.Collapsed;
         NotePanel.Visibility = note ? Visibility.Visible : Visibility.Collapsed;
+        ChronoPanel.Visibility = chrono ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
         AppsPanel.Visibility = apps ? Visibility.Visible : Visibility.Collapsed;
         _spotifyClock.IsEnabled = spotify;
+        _chronoTick.IsEnabled = chrono && ChronoClock.Current.Running;
         if (claude) LoadSessions();
         else if (spotify) RenderSpotify();
         else if (projects) LoadProjects();
@@ -430,6 +437,7 @@ public partial class LauncherPanel : Window
         else if (crypto) LoadCrypto();
         else if (alarms) ShowAlarms();
         else if (note) ShowNote();
+        else if (chrono) RenderChrono();
         else RenderApps();
         if (!crypto) _crypto?.Stop();
 
@@ -452,7 +460,64 @@ public partial class LauncherPanel : Window
         CryptoRow.Background = row == CryptoRow ? SelectedFill : Brushes.Transparent;
         AlarmsRow.Background = row == AlarmsRow ? SelectedFill : Brushes.Transparent;
         NoteRow.Background = row == NoteRow ? SelectedFill : Brushes.Transparent;
+        ChronoRow.Background = row == ChronoRow ? SelectedFill : Brushes.Transparent;
     }
+
+    // ---- Stopwatch ----
+
+    private readonly DispatcherTimer _chronoTick = new() { Interval = TimeSpan.FromMilliseconds(50) };
+
+    private void OnChronoStartClick(object sender, RoutedEventArgs e)
+    {
+        var c = ChronoClock.Current;
+        if (c.Running) c.Pause(ChronoClock.Now);
+        else c.Start(ChronoClock.Now);
+        ChronoClock.Notify();
+        RenderChrono();
+    }
+
+    private void OnChronoLapClick(object sender, RoutedEventArgs e)
+    {
+        ChronoClock.Current.Lap(ChronoClock.Now);
+        ChronoClock.Notify();
+        RenderChrono();
+    }
+
+    private void OnChronoResetClick(object sender, RoutedEventArgs e)
+    {
+        ChronoClock.Current.Reset();
+        ChronoClock.Notify();
+        RenderChrono();
+    }
+
+    private void RenderChrono()
+    {
+        var c = ChronoClock.Current;
+        RenderChronoTime();
+        ChronoStartButton.Content = c.Running ? "Pausar" : c.Used ? "Seguir" : "Iniciar";
+        ChronoLapButton.Visibility = c.Running ? Visibility.Visible : Visibility.Collapsed;
+        ChronoResetButton.Visibility = c.Used && !c.Running ? Visibility.Visible : Visibility.Collapsed;
+        _chronoTick.IsEnabled = c.Running && ChronoPanel.Visibility == Visibility.Visible;
+
+        ChronoLaps.Children.Clear();
+        for (var i = c.Laps.Count - 1; i >= 0; i--)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var total = new TextBlock { Text = Chrono.Format(c.Laps[i]), Foreground = (Brush)FindResource("TextPrimary") };
+            DockPanel.SetDock(total, System.Windows.Controls.Dock.Right);
+            row.Children.Add(total);
+            row.Children.Add(new TextBlock
+            {
+                Text = $"Vuelta {i + 1}   +{Chrono.Format(c.Split(i))}", Style = (Style)FindResource("SubtleText"),
+            });
+            ChronoLaps.Children.Add(row);
+        }
+    }
+
+    private void RenderChronoTime() => ChronoTime.Text = Chrono.Format(ChronoClock.Current.Elapsed(ChronoClock.Now));
+
+    // The row says the stopwatch is going even with another category open.
+    private void ShowChronoRow() => ChronoRowText.Text = ChronoClock.Current.Running ? "Cronómetro · en marcha" : "Cronómetro";
 
     // ---- Quick note: typed here, kept in the settings ----
 
@@ -952,6 +1017,8 @@ public partial class LauncherPanel : Window
         _keys.Dispose();
         _crypto?.Stop();
         _spotifyClock.Stop();
+        _chronoTick.Stop();
+        ChronoClock.Changed -= ShowChronoRow;
         _spotify.Dispose();
         _songToast?.Close();
         _lyrics?.Close();

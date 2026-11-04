@@ -25,6 +25,9 @@ public sealed class ClockSettings : IFloatingSpot
     /// <summary>The next alarm or timer, under the time, when it rings within hours.</summary>
     public bool NextAlarm { get; set; } = true;
 
+    /// <summary>The stopwatch's time under the clock while it is in use.</summary>
+    public bool Chrono { get; set; } = true;
+
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
     {
