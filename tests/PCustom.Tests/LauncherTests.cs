@@ -83,6 +83,22 @@ public class LauncherTests
     }
 
     [Fact]
+    public void Attention_drops_an_alert_left_unseen_for_half_an_hour()
+    {
+        var a = new ClaudeAttention();
+        a.Apply(new[] { Run("s1", "busy") }, T0);
+        a.Apply(new[] { Run("s1", "idle") }, T0);
+        Assert.Equal((false, 0), a.Apply(new[] { Run("s1", "idle") }, T0.AddMinutes(29)));
+        Assert.Single(a.Waiting);
+        Assert.Equal((true, 0), a.Apply(new[] { Run("s1", "idle") }, T0 + ClaudeAttention.MaxAge));
+        Assert.Empty(a.Waiting);
+        // It stays gone while the session sits idle; the next finished turn alerts again.
+        Assert.Equal((false, 0), a.Apply(new[] { Run("s1", "idle") }, T0.AddMinutes(40)));
+        a.Apply(new[] { Run("s1", "busy") }, T0.AddMinutes(41));
+        Assert.Equal((true, 1), a.Apply(new[] { Run("s1", "idle") }, T0.AddMinutes(42)));
+    }
+
+    [Fact]
     public void Attention_tracks_each_process_of_a_session_resumed_twice()
     {
         var a = new ClaudeAttention();
