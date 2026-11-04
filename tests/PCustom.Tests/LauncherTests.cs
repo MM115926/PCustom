@@ -233,7 +233,30 @@ public class LauncherTests
     }
 
     [Fact]
-    public void Use_fades_by_half_each_week_and_today_resets_at_midnight()
+    public void Open_time_counts_a_quarter_shares_the_daily_cap_and_is_not_screen_time()
+    {
+        var app = new RecentApp();
+        AppUsage.AccrueOpen(app, TimeSpan.FromHours(2), T0);
+        Assert.Equal(30, AppUsage.Score(app, T0), 3);
+        Assert.Equal(0, AppUsage.MinutesToday(app, T0));
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(100), T0.AddHours(2));
+        AppUsage.AccrueOpen(app, TimeSpan.FromHours(4), T0.AddHours(3));
+        Assert.Equal(AppUsage.DailyCapMinutes, AppUsage.Score(app, T0.AddHours(3)), 0);
+        Assert.Equal(100, AppUsage.MinutesToday(app, T0.AddHours(3)), 3);
+    }
+
+    [Fact]
+    public void Use_builds_up_over_days_instead_of_starting_over()
+    {
+        var app = new RecentApp();
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(60), T0);
+        AppUsage.Accrue(app, TimeSpan.FromMinutes(60), T0.AddDays(1));
+        // The new day adds to yesterday's use: only the one-month fade takes a little away.
+        Assert.True(AppUsage.Score(app, T0.AddDays(1)) > 115);
+    }
+
+    [Fact]
+    public void Use_fades_by_half_each_half_life_and_today_resets_at_midnight()
     {
         var app = new RecentApp();
         AppUsage.Accrue(app, TimeSpan.FromMinutes(30), T0);

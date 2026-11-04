@@ -29,6 +29,18 @@ internal static class AppWindows
         return found;
     }
 
+    /// <summary>Every window the taskbar would show, minimized ones included.</summary>
+    public static List<IntPtr> Open()
+    {
+        var list = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (IsAppWindow(hwnd)) list.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     /// <summary>
     /// Restores and raises the window. The foreground lock may refuse when the request did not come
     /// from a click on this process (a key caught by the hook); SwitchToThisWindow is the fallback.

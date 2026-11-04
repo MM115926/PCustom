@@ -17,6 +17,9 @@ public sealed class RecentApp
     public double TodayMinutes { get; set; }
     public string? Day { get; set; }
 
+    /// <summary>Minutes added to <see cref="Score"/> on <see cref="Day"/>, in front or open behind (capped per day).</summary>
+    public double TodayCounted { get; set; }
+
     /// <summary>Minutes in front in the week starting on <see cref="Week"/> (a Monday, yyyy-MM-dd).</summary>
     public double WeekMinutes { get; set; }
     public string? Week { get; set; }

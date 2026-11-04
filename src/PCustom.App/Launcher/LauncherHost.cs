@@ -35,6 +35,8 @@ internal sealed class LauncherHost
         }
     }
 
+    public void Flush() => _history?.Flush();
+
     public void Stop()
     {
         _window?.Close();

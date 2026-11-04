@@ -27,6 +27,9 @@ internal sealed class AppHistory : IDisposable
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(5);
     // A longer gap between ticks is sleep or a stall, not use.
     private static readonly TimeSpan MaxTick = TimeSpan.FromSeconds(5);
+    // Apps open behind are counted every few seconds: enumerating windows each tick is wasted work.
+    private static readonly TimeSpan OpenScanEvery = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MaxOpenGap = TimeSpan.FromSeconds(30);
 
     // Shell surfaces and helpers that take the foreground but are not apps someone opened.
     private static readonly HashSet<string> IgnoredExes = new(StringComparer.OrdinalIgnoreCase)
@@ -53,6 +56,8 @@ internal sealed class AppHistory : IDisposable
     private DateTime _lastTick = DateTime.UtcNow;
     private DateTime? _dirtySince;
     private DateTime? _usageDirtySince;
+    private DateTime _lastOpenScan = DateTime.UtcNow;
+    private readonly Dictionary<IntPtr, (PinKind Kind, string Target, string Name)?> _openIds = new();
 
     public AppHistory(LauncherSettings settings, Action save)
     {
@@ -74,7 +79,16 @@ internal sealed class AppHistory : IDisposable
     public void Dispose()
     {
         _timer.Stop();
-        if (_dirtySince is not null || _usageDirtySince is not null) _save();
+        Flush();
+    }
+
+    /// <summary>Saves what is pending now (Windows is shutting down).</summary>
+    public void Flush()
+    {
+        if (_dirtySince is null && _usageDirtySince is null) return;
+        _dirtySince = null;
+        _usageDirtySince = null;
+        _save();
     }
 
     private void Tick()
@@ -99,10 +113,17 @@ internal sealed class AppHistory : IDisposable
                 _current = null;
                 if (hwnd != IntPtr.Zero) _current = Identify(hwnd);
             }
-            if (_current is not { } a) return;
+            var present = SomeoneIsThere();
             var now = DateTimeOffset.Now;
+            if (utc - _lastOpenScan >= OpenScanEvery)
+            {
+                var gap = utc - _lastOpenScan;
+                _lastOpenScan = utc;
+                if (present && gap <= MaxOpenGap) AccrueOpen(gap, now);
+            }
+            if (_current is not { } a) return;
             if (RecentAppList.Touch(_settings.RecentApps, a.Kind, a.Target, a.Name, now, out var app)) MarkDirty();
-            if (elapsed > TimeSpan.Zero && elapsed <= MaxTick && SomeoneIsThere())
+            if (elapsed > TimeSpan.Zero && elapsed <= MaxTick && present)
             {
                 AppUsage.Accrue(app, elapsed, now);
                 ScreenTime.Add(_settings, app, elapsed, now);
@@ -114,6 +135,29 @@ internal sealed class AppHistory : IDisposable
             // One unreadable window (elevated, closing, odd shell item) must not stop the history.
             Log.Error("app history", ex);
         }
+    }
+
+    // Apps with a window open behind the one in front (it counts in full already); several windows
+    // of one app count once. Only apps the history knows count: they have been in front at least once.
+    private void AccrueOpen(TimeSpan span, DateTimeOffset now)
+    {
+        var windows = AppWindows.Open();
+        foreach (var gone in _openIds.Keys.Where(h => !windows.Contains(h)).ToList()) _openIds.Remove(gone);
+        var seen = new HashSet<RecentApp>();
+        foreach (var hwnd in windows)
+        {
+            if (!_openIds.TryGetValue(hwnd, out var id))
+            {
+                id = Identify(hwnd);
+                _openIds[hwnd] = id;
+            }
+            if (id is not { } a || (_current is { } c && c.Kind == a.Kind
+                    && string.Equals(c.Target, a.Target, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (RecentAppList.Find(_settings.RecentApps, a.Kind, a.Target) is { } app && seen.Add(app))
+                AppUsage.AccrueOpen(app, span, now);
+        }
+        if (seen.Count > 0) _usageDirtySince ??= DateTime.UtcNow;
     }
 
     private static bool SomeoneIsThere()
