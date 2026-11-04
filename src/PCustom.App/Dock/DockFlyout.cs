@@ -70,11 +70,12 @@ internal sealed class DockFlyout : Window
         var scale = VisualTreeHelper.GetDpi(over).DpiScaleX;
         var at = over.PointToScreen(new Point(0, 0));
         var left = at.X / scale + over.ActualWidth * Scale(over) / 2 - ActualWidth / 2;
-        var screenRight = (SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth);
-        Left = Math.Max(SystemParameters.VirtualScreenLeft + 4, Math.Min(left, screenRight - ActualWidth - 4));
+        // Kept on the element's own monitor (the virtual screen spans every monitor, so its edges say nothing here).
+        var area = WorkArea(over, scale);
+        Left = Math.Max(area.Left + 4, Math.Min(left, area.Right - ActualWidth - 4));
         var top = at.Y / scale - ActualHeight - 8;
         // No room above (the info panel near the top of the screen): below it instead.
-        Top = top >= SystemParameters.VirtualScreenTop ? top : at.Y / scale + over.ActualHeight * Scale(over) + 8;
+        Top = top >= area.Top ? top : at.Y / scale + over.ActualHeight * Scale(over) + 8;
         BeginAnimation(OpacityProperty, new DoubleAnimation(1, Fade));
     }
 
@@ -88,6 +89,16 @@ internal sealed class DockFlyout : Window
             if (_leaving) Hide();
         };
         BeginAnimation(OpacityProperty, fade);
+    }
+
+    private static Rect WorkArea(Visual over, double scale)
+    {
+        if (PresentationSource.FromVisual(over) is not HwndSource source)
+            return new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
+        Native.GetMonitorInfo(Native.MonitorFromWindow(source.Handle, Native.MONITOR_DEFAULTTONEAREST), ref info);
+        var w = info.rcWork;
+        return new Rect(w.Left / scale, w.Top / scale, (w.Right - w.Left) / scale, (w.Bottom - w.Top) / scale);
     }
 
     // The element's own size times any scaling above it (the info panel's size setting).

@@ -118,7 +118,9 @@ internal static class NetStats
 internal static class WeatherNow
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
-    private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMinutes(20) };
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(1);
+    private static readonly DispatcherTimer Timer = new() { Interval = Every };
     private static (double Lat, double Lon, string City)? _place;
     private static bool _on;
 
@@ -172,14 +174,18 @@ internal static class WeatherNow
                 current.GetProperty("is_day").GetInt32() == 1);
             if (!_on) return;
             Hours = ReadHours(doc.RootElement);
+            Log.Info($"weather: {Hours.Count} hours of forecast");
             Text = $"{symbol} {Math.Round(temp):0}°";
             Detail = string.IsNullOrEmpty(p.City) ? text : $"{text} · {p.City}";
+            Timer.Interval = Every;
             Changed?.Invoke();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
                                        or KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            Log.Info($"weather: not available ({ex.GetType().Name})");
+            // A slow or dropped connection: try again soon rather than in 20 minutes.
+            Log.Info($"weather: not available ({ex.GetType().Name}), retrying in a minute");
+            Timer.Interval = RetryAfter;
         }
     }
 
