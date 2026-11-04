@@ -21,6 +21,7 @@ public partial class App : Application
     private LauncherHost? _launcher;
     private ClockHost? _clock;
     private PCustom.App.Alarms.AlarmService? _alarms;
+    private PCustom.App.Osd.OsdHost? _osd;
     private bool _exitRequested;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -108,6 +109,9 @@ public partial class App : Application
 
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
         _alarms.Start();
+
+        _osd = new PCustom.App.Osd.OsdHost(Dispatcher);
+        _osd.Start();
     }
 
     /// <summary>
@@ -140,6 +144,7 @@ public partial class App : Application
         _launcher?.Stop();
         _clock?.Stop();
         _alarms?.Stop();
+        _osd?.Stop();
         _host?.StopAll();
         Log.Info("exit");
         _singleInstance?.Dispose();
