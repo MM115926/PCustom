@@ -491,6 +491,7 @@ public partial class LauncherPanel : Window
         var state = _spotify.State;
         if (_song.IsNew(state?.Title, state?.Artist))
         {
+            if (!SongToast.Enabled) return;
             _songToast ??= new SongToast();
             _songToast.Present(state!.Title, state.Artist, state.Cover);
             Log.Info($"spotify: song toast (cover {(state.Cover is null ? "pending" : "shown")})");

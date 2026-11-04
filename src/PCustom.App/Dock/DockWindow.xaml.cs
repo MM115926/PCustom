@@ -110,6 +110,8 @@ public partial class DockWindow : Window
         _isPrimary = isPrimary;
         _appsMode = appsMode;
 
+        PCustom.App.Osd.MicWatcher.InUseChanged += ShowMicUse;
+        ShowMicUse();
         TaskItems.ItemsSource = _items;
         if (isPrimary)
         {
@@ -174,8 +176,17 @@ public partial class DockWindow : Window
         return IntPtr.Zero;
     }
 
+    private void ShowMicUse()
+    {
+        var apps = PCustom.App.Osd.MicWatcher.InUse;
+        var show = PCustom.App.Osd.MicWatcher.ShowInDock && apps.Count > 0;
+        MicInUse.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        MicInUse.ToolTip = show ? "Usando el micrófono: " + string.Join(", ", apps) : null;
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        PCustom.App.Osd.MicWatcher.InUseChanged -= ShowMicUse;
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();

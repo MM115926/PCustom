@@ -113,7 +113,8 @@ public partial class App : Application
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
         _alarms.Start();
 
-        _osd = new PCustom.App.Osd.OsdHost(Dispatcher);
+        _osd = new PCustom.App.Osd.OsdHost(Dispatcher, settings);
+        window.SettingsChanged += _osd.Apply;
         _osd.Start();
     }
 

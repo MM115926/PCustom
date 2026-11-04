@@ -21,6 +21,9 @@ internal sealed class SongToast : Window
     private static readonly Brush NoCover = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
     private const double Margin_ = 12;
 
+    /// <summary>Switched in the settings.</summary>
+    public static bool Enabled { get; set; } = true;
+
     private readonly DispatcherTimer _life = new() { Interval = Life };
     private readonly Image _cover = new() { Width = 56, Height = 56, Stretch = Stretch.UniformToFill };
     private readonly TextBlock _title = new()
