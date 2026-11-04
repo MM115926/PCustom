@@ -3,10 +3,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop rescap">
-  <Identity Name="PCustom" Publisher="CN=PCustom" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  IgnorableNamespaces="uap uap3 uap5 desktop rescap">
+  <Identity Name="PCustom" Publisher="CN=PCustom" Version="1.0.1.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>PCustom</DisplayName>
     <PublisherDisplayName>PCustom</PublisherDisplayName>
@@ -28,6 +29,12 @@
         <desktop:Extension Category="windows.startupTask" Executable="PCustom.App.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="PCustomStartup" Enabled="true" DisplayName="PCustom" />
         </desktop:Extension>
+        <!-- Lets the logon task in Task Scheduler start the app: much sooner than the startup task. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="PCustom.App.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="PCustom.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>
