@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    PCustomSetup.exe: one file that carries the signed PCustom package and the certificate it is
+    signed with, so nothing has to be downloaded. Built by scripts/build-installer.ps1, which puts
+    PCustom.msix and PCustom.cer next to this project first.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <AssemblyName>PCustomSetup</AssemblyName>
+    <RootNamespace>PCustom.Setup</RootNamespace>
+    <ApplicationIcon Condition="Exists('..\..\packaging\Assets\PCustom.ico')">..\..\packaging\Assets\PCustom.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="payload\PCustom.msix" LogicalName="PCustom.msix" />
+    <EmbeddedResource Include="payload\PCustom.cer" LogicalName="PCustom.cer" />
+  </ItemGroup>
+</Project>
