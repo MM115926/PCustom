@@ -78,8 +78,9 @@ internal static class Watchdog
             }
         }
 
-        // Normal exit already deleted the guard, so this is a no-op then.
+        // Normal exit already deleted the guards, so these are no-ops then.
         TaskbarRecovery.RestoreFromGuards(broadcastTaskbarCreated: true, force: false);
+        PCustom.App.Osd.NativeVolumeFlyout.RestoreFromGuard();
         Log.Info("watchdog: done");
     }
 

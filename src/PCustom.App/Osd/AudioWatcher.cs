@@ -17,6 +17,8 @@ internal sealed class AppAudio
 
     public AppVolumeKey Id { get; }
     public List<SimpleAudioVolume> Sessions { get; } = new();
+    /// <summary>Some session is streaming right now (sound playing, or the microphone open).</summary>
+    public bool Active { get; set; }
 
     public float Level => Sessions.Count > 0 ? Sessions[0].Volume : 0;
     public bool Muted => Sessions.Count > 0 && Sessions.All(s => s.Mute);
@@ -83,13 +85,16 @@ internal sealed class AudioWatcher : IMMNotificationClient, IDisposable
     }
 
     /// <summary>The programs with an audio session on the device, by name, system sounds last.</summary>
-    public List<AppAudio> Apps()
+    public List<AppAudio> Apps() => ReadApps(_device);
+
+    /// <summary>The programs with an audio session on <paramref name="device"/> (output or input).</summary>
+    public static List<AppAudio> ReadApps(MMDevice? device)
     {
         var apps = new Dictionary<string, AppAudio>(StringComparer.OrdinalIgnoreCase);
-        if (_device is null) return new();
+        if (device is null) return new();
         try
         {
-            var manager = _device.AudioSessionManager;
+            var manager = device.AudioSessionManager;
             manager.RefreshSessions();
             var sessions = manager.Sessions;
             for (var i = 0; i < sessions.Count; i++)
@@ -109,6 +114,7 @@ internal sealed class AudioWatcher : IMMNotificationClient, IDisposable
                     apps[id.Key] = app;
                 }
                 app.Sessions.Add(s.SimpleAudioVolume);
+                if (s.State == AudioSessionState.AudioSessionStateActive) app.Active = true;
             }
         }
         catch (COMException ex)

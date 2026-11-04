@@ -50,6 +50,10 @@
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>
+                    <!-- Shown while an app records from the microphone. -->
+                    <TextBlock x:Name="MicInUse" Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="14" Foreground="#FFFFB900" VerticalAlignment="Center" Margin="2,0,6,0"
+                               Visibility="Collapsed"/>
                     <Button x:Name="OverflowButton" Style="{StaticResource TrayButton}" Content="&#xE70E;"
                             ToolTip="Mostrar iconos ocultos" Click="OnOverflowClick"/>
                     <ItemsControl x:Name="TrayIcons" VerticalAlignment="Center">

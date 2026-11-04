@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using PCustom.App.Diagnostics;
 
@@ -7,6 +9,8 @@ namespace PCustom.App.Osd;
 /// Keeps Windows' own volume flyout out of sight while PCustom shows its indicator. Windows has no
 /// setting for it: like HideVolumeOSD and FluentFlyout, the XAML island that hosts it is made
 /// click-through, moved off screen and minimized, and put back as it was when PCustom stops.
+/// While it is hidden a guard file records it, so the watchdog (or the next start) can put it back
+/// after PCustom was killed.
 /// </summary>
 internal static class NativeVolumeFlyout
 {
@@ -21,6 +25,8 @@ internal static class NativeVolumeFlyout
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     private static readonly object Gate = new();
+    private static readonly string GuardPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCustom", "system-flyout.guard");
     private static IntPtr _island;
     private static int _originalExStyle;
     private static bool _loggedCandidates;
@@ -48,6 +54,7 @@ internal static class NativeVolumeFlyout
             if (found == IntPtr.Zero) return false;
             _island = found;
             _originalExStyle = GetWindowLong(found, GWL_EXSTYLE);
+            WriteGuard(found, _originalExStyle);
             Tuck(found, _originalExStyle);
             Log.Info("osd: Windows volume flyout hidden");
             return true;
@@ -67,7 +74,7 @@ internal static class NativeVolumeFlyout
             {
                 GetWindowRect(island, out var r);
                 var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-                GetMonitorInfo(MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST), ref info);
+                GetMonitorInfo(MonitorFromRect(ref r, MONITOR_DEFAULTTONEAREST), ref info);
                 var m = info.rcMonitor;
                 var bridge = FindWindowEx(island, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", "DesktopWindowXamlSource");
                 var input = bridge == IntPtr.Zero ? IntPtr.Zero
@@ -86,14 +93,72 @@ internal static class NativeVolumeFlyout
         lock (Gate)
         {
             if (_island == IntPtr.Zero) return;
-            if (IsWindow(_island))
-            {
-                SetWindowLong(_island, GWL_EXSTYLE, _originalExStyle);
-                SetWindowPos(_island, IntPtr.Zero, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                ShowWindow(_island, SW_SHOWNOACTIVATE);
-                Log.Info("osd: Windows volume flyout restored");
-            }
+            Untuck(_island, _originalExStyle);
             _island = IntPtr.Zero;
+            DeleteGuard();
+        }
+    }
+
+    /// <summary>
+    /// Puts the flyout back from the guard a killed PCustom left behind (the watchdog after the main
+    /// process died, or the next start).
+    /// </summary>
+    public static void RestoreFromGuard()
+    {
+        lock (Gate)
+        {
+            string[] parts;
+            try
+            {
+                if (!File.Exists(GuardPath)) return;
+                parts = File.ReadAllText(GuardPath).Split(' ');
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Error("osd: read flyout guard", ex);
+                return;
+            }
+            if (parts.Length == 2 && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hwnd)
+                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var style))
+            {
+                Untuck((IntPtr)hwnd, style);
+            }
+            DeleteGuard();
+        }
+    }
+
+    private static void Untuck(IntPtr island, int originalExStyle)
+    {
+        // Explorer restarted since: the old handle is gone and the new flyout was never touched.
+        if (!IsWindow(island)) return;
+        SetWindowLong(island, GWL_EXSTYLE, originalExStyle);
+        SetWindowPos(island, IntPtr.Zero, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(island, SW_SHOWNOACTIVATE);
+        Log.Info("osd: Windows volume flyout restored");
+    }
+
+    private static void WriteGuard(IntPtr island, int originalExStyle)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(GuardPath)!);
+            File.WriteAllText(GuardPath, string.Create(CultureInfo.InvariantCulture, $"{island.ToInt64()} {originalExStyle}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("osd: write flyout guard", ex);
+        }
+    }
+
+    private static void DeleteGuard()
+    {
+        try
+        {
+            File.Delete(GuardPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("osd: delete flyout guard", ex);
         }
     }
 
@@ -121,17 +186,19 @@ internal static class NativeVolumeFlyout
             {
                 if (!IsWindowVisible(island) || !GetWindowRect(island, out r) || Empty(r)) continue;
             }
-            if (LooksLikeVolumeFlyout(island, r)) return island;
+            if (LooksLikeVolumeFlyout(r)) return island;
         }
         return IntPtr.Zero;
     }
 
     private static bool Empty(RECT r) => r.Right <= r.Left || r.Bottom <= r.Top;
 
-    private static bool LooksLikeVolumeFlyout(IntPtr island, RECT r)
+    // The monitor under the flyout itself: the island window can report another monitor while a
+    // second screen is connected.
+    private static bool LooksLikeVolumeFlyout(RECT r)
     {
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfo(MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST), ref info)) return false;
+        if (!GetMonitorInfo(MonitorFromRect(ref r, MONITOR_DEFAULTTONEAREST), ref info)) return false;
         var m = info.rcMonitor;
         var monitorHeight = m.Bottom - m.Top;
         var monitorWidth = m.Right - m.Left;
@@ -185,7 +252,7 @@ internal static class NativeVolumeFlyout
     private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    private static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
 
     [DllImport("user32.dll")]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);

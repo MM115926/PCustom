@@ -37,3 +37,33 @@ public class OsdTests
         Assert.Equal(0f, AppVolumes.Step(0.01f, -120), 3);
     }
 }
+
+public class OsdSettingsTests
+{
+    [Fact]
+    public void Windows_flyout_is_replaced_only_while_volume_or_brightness_is_on()
+    {
+        var s = new PCustom.Core.Settings.OsdSettings();
+        Assert.True(s.ReplacesSystemFlyout);
+        s.Volume = false;
+        Assert.True(s.ReplacesSystemFlyout);
+        s.Brightness = false;
+        Assert.False(s.ReplacesSystemFlyout);
+    }
+
+    [Fact]
+    public void Settings_without_indicator_switches_load_them_all_on()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"pcustom-osd-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{\"Modules\":{\"whatsapp\":true},\"Edge\":\"Right\",\"Osd\":null}");
+        try
+        {
+            var s = new PCustom.Core.Settings.SettingsStore(path).Load();
+            Assert.True(s.Osd.Volume && s.Osd.Brightness && s.Osd.LockKeys && s.Osd.Microphone && s.Osd.SongPopup);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}
