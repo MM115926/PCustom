@@ -623,25 +623,40 @@ public partial class LauncherPanel : Window
         ShowLyrics();
     }
 
-    // A skipped or finished song pops up in the corner; play, pause and seeking repeat the same song.
+    private bool? _wasPlaying;
+
+    // A skipped or finished song pops up in the corner, and so do pause and play (seeking does not).
     private void ShowSongChange()
     {
         var state = _spotify.State;
+        var playing = state?.IsPlaying;
+        var toggled = _wasPlaying is { } was && playing is { } now && was != now;
+        _wasPlaying = playing;
         if (_song.IsNew(state?.Title, state?.Artist))
         {
-            if (!SongToast.Enabled || PCustom.App.Osd.Quiet.Now) return;
-            if (_songToast is null)
-            {
-                _songToast = new SongToast();
-                _songToast.LyricsRequested += ShowLyrics;
-            }
-            _songToast.Present(state!.Title, state.Artist, state.Cover);
-            Log.Info($"spotify: song toast (cover {(state.Cover is null ? "pending" : "shown")})");
+            Toast(null);
+            Log.Info($"spotify: song toast (cover {(state?.Cover is null ? "pending" : "shown")})");
+        }
+        else if (toggled)
+        {
+            Toast(playing == true ? "▶ Reproduciendo" : "⏸ En pausa");
         }
         else if (state is not null && _songToast?.ShownTitle == state.Title)
         {
             _songToast.UpdateCover(state.Cover);
         }
+    }
+
+    private void Toast(string? status)
+    {
+        var state = _spotify.State;
+        if (state is null || !SongToast.Enabled || PCustom.App.Osd.Quiet.Now) return;
+        if (_songToast is null)
+        {
+            _songToast = new SongToast();
+            _songToast.LyricsRequested += ShowLyrics;
+        }
+        _songToast.Present(state.Title, state.Artist, state.Cover, status);
     }
 
     private void RenderSpotify()

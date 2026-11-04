@@ -36,6 +36,8 @@ public sealed class AppSettings
 
     public ClockSettings Clock { get; set; } = new();
 
+    public InfoSettings Info { get; set; } = new();
+
     public OsdSettings Osd { get; set; } = new();
 
     /// <summary>Panel modules folded to their header (module ids).</summary>

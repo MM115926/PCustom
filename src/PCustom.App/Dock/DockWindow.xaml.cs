@@ -112,23 +112,6 @@ public partial class DockWindow : Window
 
         PCustom.App.Osd.DeviceUse.Changed += ShowDeviceUse;
         PCustom.App.Modules.Chat.ChatUnread.Changed += ShowBadges;
-        NetStats.Changed += ShowNetStats;
-        WeatherNow.Changed += ShowWeather;
-        IsVisibleChanged += (_, _) =>
-        {
-            // Measured only while a dock is on screen.
-            if (IsVisible && _settings.Dock.NetStats && !_holdingNet)
-            {
-                NetStats.Hold();
-                _holdingNet = true;
-            }
-            else if (!IsVisible && _holdingNet)
-            {
-                NetStats.Release();
-                _holdingNet = false;
-            }
-        };
-        ShowWeather();
         ShowDeviceUse();
         TaskItems.ItemsSource = _items;
         if (isPrimary)
@@ -194,7 +177,6 @@ public partial class DockWindow : Window
         return IntPtr.Zero;
     }
 
-    private bool _holdingNet;
 
     // ---- window previews ------------------------------------------------------------------------
 
@@ -245,6 +227,7 @@ public partial class DockWindow : Window
     private void OnItemMouseLeave(object sender, MouseEventArgs e)
     {
         _previewDelay.Stop();
+        if (_flyoutFor == "volume") HideFlyout();
         if (_preview is { Showing: true }) _previewLinger.Start();
     }
 
@@ -271,58 +254,107 @@ public partial class DockWindow : Window
         _preview?.Dismiss();
     }
 
-    /// <summary>Follows the settings for the dock's extras (ping and speed, weather).</summary>
-    public void ApplyExtras()
+    // ---- an app's volume over its button --------------------------------------------------------
+
+    private readonly DispatcherTimer _flyoutHide = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+    private DockFlyout? _flyout;
+    private string? _flyoutFor;
+    private bool _flyoutTimersWired;
+
+    private DockFlyout Flyout
     {
-        if (IsVisible && _settings.Dock.NetStats && !_holdingNet)
+        get
         {
-            NetStats.Hold();
-            _holdingNet = true;
+            if (!_flyoutTimersWired)
+            {
+                _flyoutTimersWired = true;
+                // The volume card stays a moment after the last wheel turn.
+                _flyoutHide.Tick += (_, _) =>
+                {
+                    _flyoutHide.Stop();
+                    if (_flyoutFor == "volume") HideFlyout();
+                };
+            }
+            return _flyout ??= new DockFlyout();
         }
-        else if (!_settings.Dock.NetStats && _holdingNet)
-        {
-            NetStats.Release();
-            _holdingNet = false;
-        }
-        ShowNetStats();
-        ShowWeather();
     }
 
-    private static readonly Brush PingGood = MakeBrush(0x3F, 0xD0, 0x7A);
-    private static readonly Brush PingFair = MakeBrush(0xFF, 0xB9, 0x00);
-    private static readonly Brush PingBad = MakeBrush(0xE5, 0x48, 0x4D);
+    private void HideFlyout()
+    {
+        _flyoutHide.Stop();
+        _flyoutFor = null;
+        _flyout?.Dismiss();
+    }
+
+    private (DockItem Item, FrameworkElement Button)? ItemAt(object source)
+    {
+        for (var d = source as DependencyObject; d is not null && d != TaskItems; d = VisualTreeHelper.GetParent(d))
+        {
+            if (d is Button { DataContext: DockItem item } b) return (item, b);
+        }
+        return null;
+    }
+
+    // Each notch 5 %; turning it up unmutes. False when the app has no sound (the wheel then scrolls).
+    private bool WheelVolume(DockItem item, FrameworkElement button, int delta)
+    {
+        if (item.AppWindows.Count == 0 || DockAudio.For(item.AppWindows) is not { } audio) return false;
+        var step = 0.05f * delta / 120f;
+        var level = Math.Clamp(MathF.Round((audio.Level + step) * 20) / 20, 0f, 1f);
+        try
+        {
+            audio.SetLevel(level);
+            if (step > 0 && audio.Muted) audio.SetMuted(false);
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+        {
+            Log.Error("dock: app volume", ex);
+            return false;
+        }
+        HidePreview();
+        _ = Flyout;
+        _flyoutFor = "volume";
+        Flyout.Body = VolumeBody(item, level, audio.Muted);
+        Flyout.Present(button);
+        _flyoutHide.Stop();
+        _flyoutHide.Start();
+        return true;
+    }
+
+    private static TextBlock Text(string text, double size, Brush brush, double? width = null) => new()
+    {
+        Text = text, FontSize = size, Foreground = brush, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center, Width = width ?? double.NaN, TextAlignment = TextAlignment.Center,
+    };
+
+    private Brush Primary => (Brush)FindResource("TextPrimary");
+    private Brush Subtle => (Brush)FindResource("TextSubtle");
+
+    private UIElement VolumeBody(DockItem item, float level, bool muted)
+    {
+        const double barWidth = 150;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new Image { Source = item.Icon, Width = 20, Height = 20, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+        var middle = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        middle.Children.Add(new TextBlock { Text = item.Title, FontSize = 11.5, Foreground = Subtle, MaxWidth = barWidth, TextTrimming = TextTrimming.CharacterEllipsis });
+        var bar = new Grid { Width = barWidth, Height = 4, Margin = new Thickness(0, 5, 0, 0) };
+        bar.Children.Add(new Border { Background = MakeBrush(0x40, 0x40, 0x48), CornerRadius = new CornerRadius(2) });
+        bar.Children.Add(new Border
+        {
+            Background = muted ? Subtle : (Brush)FindResource("Accent"), CornerRadius = new CornerRadius(2),
+            Width = barWidth * level, HorizontalAlignment = HorizontalAlignment.Left,
+        });
+        middle.Children.Add(bar);
+        row.Children.Add(middle);
+        row.Children.Add(Text(muted ? "Silencio" : $"{Math.Round(level * 100)} %", 12, Primary, 52));
+        return row;
+    }
 
     private static Brush MakeBrush(byte r, byte g, byte b)
     {
         var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
         brush.Freeze();
         return brush;
-    }
-
-    // The ping in green, amber or red: under 60 ms good for games, over 120 ms laggy.
-    private void ShowNetStats()
-    {
-        var on = _settings.Dock.NetStats && NetStats.Speed.Length > 0;
-        NetArea.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        if (!on) return;
-        SpeedText.Text = NetStats.Speed;
-        PingText.Text = NetStats.PingMs is { } ms ? $"{ms} ms" : "sin respuesta";
-        PingText.Foreground = NetStats.PingMs is not { } p ? PingBad : p < 60 ? PingGood : p < 120 ? PingFair : PingBad;
-    }
-
-    private void ShowWeather()
-    {
-        var on = _settings.Dock.Weather && WeatherNow.Text.Length > 0;
-        WeatherText.Text = WeatherNow.Text;
-        WeatherText.ToolTip = WeatherNow.Detail;
-        if (on == (WeatherText.Visibility == Visibility.Visible)) return;
-        WeatherText.BeginAnimation(OpacityProperty, null);
-        WeatherText.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        if (on)
-        {
-            WeatherText.Opacity = 0;
-            WeatherText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
-        }
     }
 
     private void ShowBadges()
@@ -382,12 +414,11 @@ public partial class DockWindow : Window
     {
         PCustom.App.Osd.DeviceUse.Changed -= ShowDeviceUse;
         PCustom.App.Modules.Chat.ChatUnread.Changed -= ShowBadges;
-        NetStats.Changed -= ShowNetStats;
-        WeatherNow.Changed -= ShowWeather;
-        if (_holdingNet) NetStats.Release();
         _previewDelay.Stop();
         _previewLinger.Stop();
         _preview?.Close();
+        _flyoutHide.Stop();
+        _flyout?.Close();
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();
@@ -526,6 +557,7 @@ public partial class DockWindow : Window
     {
         CloseMenu();
         HidePreview();
+        HideFlyout();
         Animate(0, HideDuration, EasingMode.EaseIn);
     }
 
@@ -870,6 +902,11 @@ public partial class DockWindow : Window
 
     private void OnTaskWheel(object sender, MouseWheelEventArgs e)
     {
+        if (_settings.Dock.AppVolumeWheel && ItemAt(e.OriginalSource) is { } hit && WheelVolume(hit.Item, hit.Button, e.Delta))
+        {
+            e.Handled = true;
+            return;
+        }
         TaskScroller.ScrollToHorizontalOffset(TaskScroller.HorizontalOffset - e.Delta / 3.0);
         e.Handled = true;
     }

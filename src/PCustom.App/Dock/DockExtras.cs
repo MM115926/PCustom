@@ -31,6 +31,12 @@ internal static class NetStats
     /// <summary>Milliseconds to the internet, null without an answer.</summary>
     public static long? PingMs { get; private set; }
 
+    private const int HistoryLength = 30;
+    private static readonly Queue<long?> PingHistory = new();
+
+    /// <summary>The pings of the last minute (one every 2 s), oldest first; null for no answer.</summary>
+    public static IReadOnlyCollection<long?> History => PingHistory;
+
     /// <summary>Raised on the UI thread after each measure.</summary>
     public static event Action? Changed;
 
@@ -38,6 +44,7 @@ internal static class NetStats
     {
         if (_holders++ > 0) return;
         _at = default;
+        PingHistory.Clear();
         Timer.Start();
         _ = Tick();
     }
@@ -68,6 +75,8 @@ internal static class NetStats
             {
                 _pinging = false;
             }
+            PingHistory.Enqueue(PingMs);
+            while (PingHistory.Count > HistoryLength) PingHistory.Dequeue();
         }
         Changed?.Invoke();
     }
@@ -125,6 +134,10 @@ internal static class WeatherNow
     /// <summary>"Despejado · Cambrils".</summary>
     public static string Detail { get; private set; } = "";
 
+    /// <summary>The next hours, from the current one: time, symbol, °C and the chance of rain in %.</summary>
+    public static IReadOnlyList<(DateTime At, string Symbol, double Temperature, int? Rain)> Hours { get; private set; } =
+        Array.Empty<(DateTime, string, double, int?)>();
+
     public static event Action? Changed;
 
     public static void SetEnabled(bool on)
@@ -151,13 +164,14 @@ internal static class WeatherNow
             _place ??= await Place();
             if (_place is not { } p) return;
             var url = string.Create(CultureInfo.InvariantCulture,
-                $"https://api.open-meteo.com/v1/forecast?latitude={p.Lat:0.###}&longitude={p.Lon:0.###}&current=temperature_2m,weather_code,is_day");
+                $"https://api.open-meteo.com/v1/forecast?latitude={p.Lat:0.###}&longitude={p.Lon:0.###}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,precipitation_probability,weather_code,is_day&forecast_hours=12&timezone=auto");
             using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
             var current = doc.RootElement.GetProperty("current");
             var temp = current.GetProperty("temperature_2m").GetDouble();
             var (symbol, text) = WeatherCodes.Describe(current.GetProperty("weather_code").GetInt32(),
                 current.GetProperty("is_day").GetInt32() == 1);
             if (!_on) return;
+            Hours = ReadHours(doc.RootElement);
             Text = $"{symbol} {Math.Round(temp):0}°";
             Detail = string.IsNullOrEmpty(p.City) ? text : $"{text} · {p.City}";
             Changed?.Invoke();
@@ -167,6 +181,27 @@ internal static class WeatherNow
         {
             Log.Info($"weather: not available ({ex.GetType().Name})");
         }
+    }
+
+    private static List<(DateTime, string, double, int?)> ReadHours(JsonElement root)
+    {
+        var list = new List<(DateTime, string, double, int?)>();
+        if (!root.TryGetProperty("hourly", out var h)) return list;
+        var times = h.GetProperty("time");
+        var temps = h.GetProperty("temperature_2m");
+        var codes = h.GetProperty("weather_code");
+        var days = h.GetProperty("is_day");
+        h.TryGetProperty("precipitation_probability", out var rain);
+        for (var i = 0; i < times.GetArrayLength(); i++)
+        {
+            if (!DateTime.TryParse(times[i].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+                || temps[i].ValueKind != JsonValueKind.Number || codes[i].ValueKind != JsonValueKind.Number)
+                continue;
+            var (symbol, _) = WeatherCodes.Describe(codes[i].GetInt32(), days[i].ValueKind == JsonValueKind.Number && days[i].GetInt32() == 1);
+            int? chance = rain.ValueKind == JsonValueKind.Array && rain[i].ValueKind == JsonValueKind.Number ? rain[i].GetInt32() : null;
+            list.Add((at, symbol, temps[i].GetDouble(), chance));
+        }
+        return list;
     }
 
     private static async Task<(double, double, string)?> Place()
@@ -179,5 +214,42 @@ internal static class WeatherNow
         var city = r.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
         Log.Info("weather: place found");
         return (lat, lon, city);
+    }
+}
+
+/// <summary>The volume of the app behind a dock button, for the mouse wheel over it.</summary>
+internal static class DockAudio
+{
+    private static NAudio.CoreAudioApi.MMDeviceEnumerator? _enumerator;
+
+    /// <summary>The audio sessions of the programs owning these windows (matched by program file: sound often comes from a helper process).</summary>
+    public static PCustom.App.Osd.AppAudio? For(IReadOnlyList<ManagedShell.WindowsTasks.ApplicationWindow> windows)
+    {
+        var exes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in windows)
+        {
+            PCustom.App.Interop.Native.GetWindowThreadProcessId(w.Handle, out var pid);
+            if (PCustom.App.Launcher.AppWindows.ExePath(pid) is { } exe) exes.Add(System.IO.Path.GetFileName(exe));
+        }
+        if (exes.Count == 0) return null;
+        try
+        {
+            _enumerator ??= new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            if (!_enumerator.HasDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia)) return null;
+            var device = _enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+            PCustom.App.Osd.AppAudio? found = null;
+            foreach (var app in PCustom.App.Osd.AudioWatcher.ReadApps(device))
+            {
+                if (!exes.Contains(System.IO.Path.GetFileName(app.Id.Key))) continue;
+                if (found is null) found = app;
+                else found.Sessions.AddRange(app.Sessions);
+            }
+            return found;
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+        {
+            Log.Error("dock: app volume", ex);
+            return null;
+        }
     }
 }

@@ -51,8 +51,6 @@ internal sealed class DockHost : IDisposable
         if (_settings.Dock.Enabled) Start();
         else Stop();
         SyncWinKeyHook();
-        WeatherNow.SetEnabled(_settings.Dock.Enabled && _settings.Dock.Weather);
-        foreach (var w in _windows) w.ApplyExtras();
     }
 
     // The hook only exists while the dock runs: without a dock, the Windows key must open Start.

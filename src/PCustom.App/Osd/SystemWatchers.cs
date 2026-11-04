@@ -597,3 +597,37 @@ internal sealed class DiskWatcher : IDisposable
         }
     }
 }
+
+/// <summary>Raised after 20 minutes at the screen without a pause (see <see cref="EyeBreak"/>).</summary>
+internal sealed class EyeBreakWatcher : IDisposable
+{
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly EyeBreak _rule = new();
+
+    public EyeBreakWatcher() => _poll.Tick += (_, _) => Read();
+
+    public event Action? Due;
+
+    public void Start() => _poll.Start();
+
+    public void Dispose() => _poll.Stop();
+
+    private void Read()
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        var idle = GetLastInputInfo(ref info)
+            ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime))
+            : TimeSpan.Zero;
+        if (_rule.Next(DateTimeOffset.Now, idle)) Due?.Invoke();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+}

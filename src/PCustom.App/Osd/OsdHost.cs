@@ -29,6 +29,7 @@ internal sealed class OsdHost
     private readonly HeatWatcher _heat = new();
     private readonly DownloadWatcher _downloads;
     private readonly DiskWatcher _disk = new();
+    private readonly EyeBreakWatcher _eyes = new();
 
     public OsdHost(Dispatcher ui, AppSettings settings)
     {
@@ -105,6 +106,12 @@ internal sealed class OsdHost
                 _info.Present("", $"Queda poco espacio en {drive}", $"{DiskSpace.Gigabytes(free)} libres", life: TimeSpan.FromSeconds(6),
                     actions: new (string, Action)[] { ("Liberar espacio", () => Shell("ms-settings:storagesense")) });
         };
+        // Not while something fills the screen; the count simply starts again.
+        _eyes.Due += () =>
+        {
+            if (Osd.EyeBreak && !Quiet.Now)
+                _info.Present("\uE890", "Descansa la vista", "Llevas 20 minutos: mira algo lejano unos 20 segundos", life: TimeSpan.FromSeconds(8));
+        };
         AppHistory.WeekSummary += (title, detail) => Notify("", title, detail);
         _hook = new LockKeyHook(ui, (vk, on) =>
         {
@@ -137,6 +144,7 @@ internal sealed class OsdHost
         _heat.Start();
         _downloads.Start();
         _disk.Start();
+        _eyes.Start();
         _messages.DriveChanged += (letter, added) =>
         {
             if (Osd.Devices && !Quiet.Now) _devices.DriveChanged(letter, added);
@@ -176,6 +184,7 @@ internal sealed class OsdHost
         _heat.Dispose();
         _downloads.Dispose();
         _disk.Dispose();
+        _eyes.Dispose();
         _volume.Close();
         _info.Close();
         _brightnessOsd.Close();

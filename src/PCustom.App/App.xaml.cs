@@ -20,6 +20,7 @@ public partial class App : Application
     private DockHost? _dock;
     private LauncherHost? _launcher;
     private ClockHost? _clock;
+    private PCustom.App.Info.InfoHost? _info;
     private PCustom.App.Alarms.AlarmService? _alarms;
     private PCustom.App.Osd.OsdHost? _osd;
     private bool _exitRequested;
@@ -108,6 +109,10 @@ public partial class App : Application
         window.SettingsChanged += _clock.Apply;
         _clock.Apply();
 
+        _info = new PCustom.App.Info.InfoHost(settings, store);
+        window.SettingsChanged += _info.Apply;
+        _info.Apply();
+
         ClaudeUsageReader.StartBackground();
 
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
@@ -147,6 +152,7 @@ public partial class App : Application
         _dock?.Stop();
         _launcher?.Stop();
         _clock?.Stop();
+        _info?.Stop();
         _alarms?.Stop();
         _osd?.Stop();
         _host?.StopAll();

@@ -25,6 +25,8 @@ public sealed class OsdSettings
     public bool Downloads { get; set; } = true;
     /// <summary>The system drive running out of space.</summary>
     public bool DiskSpace { get; set; } = true;
+    /// <summary>After 20 minutes at the screen, a reminder to look away for 20 seconds.</summary>
+    public bool EyeBreak { get; set; } = true;
     /// <summary>A hotkey keeps the window in front above the others.</summary>
     public bool TopmostHotkey { get; set; } = true;
     /// <summary>The "always in front" hotkey picked in the settings; null for the first free default.</summary>

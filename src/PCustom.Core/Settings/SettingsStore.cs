@@ -46,6 +46,8 @@ public sealed class SettingsStore
                 s.Launcher.Normalize();
                 s.Clock ??= new ClockSettings();
                 s.Clock.Normalize();
+                s.Info ??= new();
+                s.Info.Normalize();
                 s.Osd ??= new OsdSettings();
                 s.CollapsedSections ??= new List<string>();
                 s.Alarms ??= new List<PCustom.Core.Alarms.AlarmItem>();
