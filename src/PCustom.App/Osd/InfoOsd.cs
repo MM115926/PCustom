@@ -22,6 +22,7 @@ internal sealed class InfoOsd : OsdWindow
     private readonly TextBlock _detail = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Border _level = new() { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Border _track;
+    private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(-6, 6, 0, 0) };
 
     private static readonly TimeSpan DefaultLife = TimeSpan.FromSeconds(3);
 
@@ -38,6 +39,7 @@ internal sealed class InfoOsd : OsdWindow
         text.Children.Add(_title);
         text.Children.Add(_detail);
         text.Children.Add(_track);
+        text.Children.Add(_actions);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(_glyph);
         row.Children.Add(text);
@@ -53,9 +55,17 @@ internal sealed class InfoOsd : OsdWindow
 
     /// <summary>Shows it; <paramref name="percent"/> draws the level bar, <paramref name="warn"/> paints it amber.</summary>
     public void Present(string glyph, string title, string? detail = null, int? percent = null, bool warn = false,
-        TimeSpan? life = null)
+        TimeSpan? life = null, params (string Label, Action Run)[] actions)
     {
         Life = life ?? DefaultLife;
+        _actions.Children.Clear();
+        foreach (var (label, run) in actions)
+        {
+            var b = new Button { Style = (Style)Application.Current.FindResource("LinkButton"), Content = label, Margin = new Thickness(0, 0, 10, 0) };
+            b.Click += (_, _) => run();
+            _actions.Children.Add(b);
+        }
+        _actions.Visibility = actions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _glyph.Text = glyph;
         _title.Text = title;
         _detail.Text = detail ?? "";

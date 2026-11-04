@@ -63,6 +63,7 @@ public partial class LauncherPanel : Window
     private readonly SpotifyMedia _spotify;
     private readonly SongChange _song = new();
     private SongToast? _songToast;
+    private LyricsWindow? _lyrics;
     private readonly DigitKeyHook _keys;
     // Moves the progress bar between Spotify's own position updates while the song plays.
     private readonly DispatcherTimer _spotifyClock = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -82,6 +83,12 @@ public partial class LauncherPanel : Window
         ScreenRow.MouseEnter += (_, _) => ShowCategory(ScreenRow);
         CryptoRow.MouseEnter += (_, _) => ShowCategory(CryptoRow);
         AlarmsRow.MouseEnter += (_, _) => ShowCategory(AlarmsRow);
+        NoteRow.MouseEnter += (_, _) => ShowCategory(NoteRow);
+        _noteSave.Tick += (_, _) =>
+        {
+            _noteSave.Stop();
+            _save();
+        };
         _keys = new DigitKeyHook(OnDigit);
         _spotify = new SpotifyMedia(Dispatcher);
         _spotify.Changed += () =>
@@ -111,7 +118,7 @@ public partial class LauncherPanel : Window
             (IntPtr)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
         HwndSource.FromHwnd(_hwnd)!.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
         {
-            if (msg != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
+            if (msg != Native.WM_MOUSEACTIVATE || _typing) return IntPtr.Zero;
             handled = true;
             return (IntPtr)Native.MA_NOACTIVATE;
         });
@@ -308,6 +315,7 @@ public partial class LauncherPanel : Window
     {
         if (!_shown) return;
         _shown = false;
+        EndTyping();
         _clickWatch.Stop();
         _keys.Stop();
         _alarmClock.Stop();
@@ -401,12 +409,14 @@ public partial class LauncherPanel : Window
         var screen = row == ScreenRow;
         var crypto = row == CryptoRow;
         var alarms = row == AlarmsRow;
+        var note = row == NoteRow;
         SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : "Apps más usadas";
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : note ? "Nota rápida" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
         CryptoPanel.Visibility = crypto ? Visibility.Visible : Visibility.Collapsed;
         AlarmsPanel.Visibility = alarms ? Visibility.Visible : Visibility.Collapsed;
+        NotePanel.Visibility = note ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -418,9 +428,10 @@ public partial class LauncherPanel : Window
         else if (usage) RenderUsage();
         else if (screen) RenderScreenTime();
         else if (crypto) LoadCrypto();
-        if (!crypto) _crypto?.Stop();
         else if (alarms) ShowAlarms();
+        else if (note) ShowNote();
         else RenderApps();
+        if (!crypto) _crypto?.Stop();
 
         SubCard.Visibility = Visibility.Visible;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -440,6 +451,51 @@ public partial class LauncherPanel : Window
         ScreenRow.Background = row == ScreenRow ? SelectedFill : Brushes.Transparent;
         CryptoRow.Background = row == CryptoRow ? SelectedFill : Brushes.Transparent;
         AlarmsRow.Background = row == AlarmsRow ? SelectedFill : Brushes.Transparent;
+        NoteRow.Background = row == NoteRow ? SelectedFill : Brushes.Transparent;
+    }
+
+    // ---- Quick note: typed here, kept in the settings ----
+
+    // The menu never takes the focus (it would steal it from the app below); typing needs it, so a
+    // click in the note makes the window activatable until the menu closes.
+    private bool _typing;
+    private readonly DispatcherTimer _noteSave = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    private void ShowNote()
+    {
+        if (NoteBox.Text != _settings.Note) NoteBox.Text = _settings.Note;
+    }
+
+    private void OnNoteMouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_typing) return;
+        _typing = true;
+        _keys.Stop();
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, (IntPtr)(ex & ~Native.WS_EX_NOACTIVATE));
+        Activate();
+        NoteBox.Focus();
+    }
+
+    private void OnNoteChanged(object sender, TextChangedEventArgs e)
+    {
+        if (NoteBox.Text == _settings.Note) return;
+        _settings.Note = NoteBox.Text;
+        _noteSave.Stop();
+        _noteSave.Start();
+    }
+
+    private void EndTyping()
+    {
+        if (_noteSave.IsEnabled)
+        {
+            _noteSave.Stop();
+            _save();
+        }
+        if (!_typing) return;
+        _typing = false;
+        var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, (IntPtr)(ex | Native.WS_EX_NOACTIVATE));
     }
 
     // ---- Projects: the folders Claude Code has worked in ----
@@ -485,6 +541,18 @@ public partial class LauncherPanel : Window
 
     // ---- Spotify ----
 
+    private void ShowLyrics()
+    {
+        _lyrics ??= new LyricsWindow(_spotify, _settings, _save);
+        _lyrics.Present();
+    }
+
+    private void OnLyricsClick(object sender, RoutedEventArgs e)
+    {
+        HideMenu();
+        ShowLyrics();
+    }
+
     // A skipped or finished song pops up in the corner; play, pause and seeking repeat the same song.
     private void ShowSongChange()
     {
@@ -492,7 +560,11 @@ public partial class LauncherPanel : Window
         if (_song.IsNew(state?.Title, state?.Artist))
         {
             if (!SongToast.Enabled || PCustom.App.Osd.Quiet.Now) return;
-            _songToast ??= new SongToast();
+            if (_songToast is null)
+            {
+                _songToast = new SongToast();
+                _songToast.LyricsRequested += ShowLyrics;
+            }
             _songToast.Present(state!.Title, state.Artist, state.Cover);
             Log.Info($"spotify: song toast (cover {(state.Cover is null ? "pending" : "shown")})");
         }
@@ -882,6 +954,7 @@ public partial class LauncherPanel : Window
         _spotifyClock.Stop();
         _spotify.Dispose();
         _songToast?.Close();
+        _lyrics?.Close();
         foreach (var item in _icons.Values) item.Dispose();
         _icons.Clear();
         base.OnClosed(e);

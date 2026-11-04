@@ -130,6 +130,16 @@
                     </DockPanel>
                 </Button>
 
+                <Button x:Name="NoteRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE70B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Nota" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
                 <!-- Claude Code at a glance: plan use left (battery-like bars) and today's tokens. -->
                 <Border x:Name="UsageFooter" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0"
                         Margin="0,6,0,0" Padding="0,4,0,0" Visibility="Collapsed">
@@ -392,6 +402,17 @@
                 </StackPanel>
 
                 <!-- Alarms and timers: set with the wheel or the arrows (the menu never takes the keyboard). -->
+                <!-- Quick note: saved as typed. -->
+                <StackPanel x:Name="NotePanel" Visibility="Collapsed" Margin="6,0,6,4" Width="260">
+                    <TextBox x:Name="NoteBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxHeight="280"
+                             VerticalScrollBarVisibility="Auto" Background="#14FFFFFF" Foreground="{StaticResource TextPrimary}"
+                             CaretBrush="{StaticResource TextPrimary}" SelectionBrush="{StaticResource Accent}"
+                             BorderThickness="0" Padding="8,6" FontSize="12.5" FocusVisualStyle="{x:Null}"
+                             PreviewMouseLeftButtonDown="OnNoteMouseDown" TextChanged="OnNoteChanged"/>
+                    <TextBlock Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"
+                               Text="Haz clic para escribir; se guarda sola."/>
+                </StackPanel>
+
                 <StackPanel x:Name="AlarmsPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="250">
                     <StackPanel x:Name="AlarmListView">
                         <TextBlock x:Name="AlarmsEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
@@ -527,6 +548,8 @@
                             <Button Style="{StaticResource IconButton}" FontSize="16" Content="&#xE893;"
                                     ToolTip="Siguiente" Click="OnSpotifyNext"/>
                         </StackPanel>
+                        <Button Style="{StaticResource LinkButton}" Content="Ver letra" HorizontalAlignment="Center"
+                                Margin="0,4,0,0" Click="OnLyricsClick"/>
                     </StackPanel>
                 </StackPanel>
 

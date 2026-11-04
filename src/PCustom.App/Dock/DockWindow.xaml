@@ -50,6 +50,16 @@
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>
+                    <!-- Ping and speed (two small lines), and the weather. -->
+                    <StackPanel x:Name="NetArea" VerticalAlignment="Center" Margin="2,0,8,0" Visibility="Collapsed"
+                                TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
+                        <TextBlock x:Name="SpeedText" FontSize="10" HorizontalAlignment="Right"
+                                   Foreground="{StaticResource TextSubtle}"/>
+                        <TextBlock x:Name="PingText" FontSize="10" HorizontalAlignment="Right"/>
+                    </StackPanel>
+                    <TextBlock x:Name="WeatherText" VerticalAlignment="Center" Margin="2,0,8,0" FontSize="12.5"
+                               FontFamily="Segoe UI Symbol, Segoe UI" Foreground="{StaticResource TextPrimary}"
+                               Visibility="Collapsed"/>
                     <!-- While an app uses the microphone or the camera and the clock, which shows them, is off. -->
                     <TextBlock x:Name="MicInUse" Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="14" Foreground="#FFFFB900" VerticalAlignment="Center" Margin="2,0,6,0"
@@ -101,7 +111,8 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource DockButton}" ToolTip="{Binding Title}"
-                                        PreviewMouseUp="OnItemMouseUp">
+                                        PreviewMouseUp="OnItemMouseUp"
+                                        MouseEnter="OnItemMouseEnter" MouseLeave="OnItemMouseLeave">
                                     <Grid Width="40" Height="38">
                                         <Image Source="{Binding Icon}" Width="24" Height="24"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>

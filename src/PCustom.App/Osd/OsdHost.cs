@@ -26,6 +26,9 @@ internal sealed class OsdHost
     private readonly NetworkWatcher _network;
     private readonly DeviceNotices _devices;
     private ShellMessages? _messages;
+    private readonly HeatWatcher _heat = new();
+    private readonly DownloadWatcher _downloads;
+    private readonly DiskWatcher _disk = new();
 
     public OsdHost(Dispatcher ui, AppSettings settings)
     {
@@ -85,6 +88,23 @@ internal sealed class OsdHost
             if (!Osd.Devices || Quiet.Now) return;
             _info.Present(glyph, title, battery is { } b ? $"{detail} · batería {b} %" : detail, battery, warn: battery <= 20);
         };
+        _heat.Hot += celsius =>
+        {
+            if (Osd.Heat) _info.Present("\uE7BA", "La gráfica está muy caliente", $"{celsius} °C desde hace un rato", life: TimeSpan.FromSeconds(6));
+        };
+        _downloads = new DownloadWatcher(ui);
+        _downloads.Finished += path =>
+        {
+            if (!Osd.Downloads || Quiet.Now) return;
+            _info.Present("", "Descarga terminada", System.IO.Path.GetFileName(path), life: TimeSpan.FromSeconds(6),
+                actions: new (string, Action)[] { ("Abrir", () => Shell(path)), ("Mostrar en carpeta", () => Explorer(path)) });
+        };
+        _disk.Low += (drive, free) =>
+        {
+            if (Osd.DiskSpace && !Quiet.Now)
+                _info.Present("", $"Queda poco espacio en {drive}", $"{DiskSpace.Gigabytes(free)} libres", life: TimeSpan.FromSeconds(6),
+                    actions: new (string, Action)[] { ("Liberar espacio", () => Shell("ms-settings:storagesense")) });
+        };
         AppHistory.WeekSummary += (title, detail) => Notify("", title, detail);
         _hook = new LockKeyHook(ui, (vk, on) =>
         {
@@ -109,6 +129,13 @@ internal sealed class OsdHost
         _devices.Start();
         _messages = new ShellMessages();
         _messages.MicHotkey += _mic.ToggleMute;
+        _messages.TopmostHotkey += () =>
+        {
+            if (AlwaysOnTop.Toggle() is { } on) _toggles.Present("Siempre encima", on);
+        };
+        _heat.Start();
+        _downloads.Start();
+        _disk.Start();
         _messages.DriveChanged += (letter, added) =>
         {
             if (Osd.Devices && !Quiet.Now) _devices.DriveChanged(letter, added);
@@ -129,6 +156,7 @@ internal sealed class OsdHost
         Quiet.Enabled = Osd.QuietInFullscreen;
         DeviceUse.Configure(Osd.Microphone, Osd.Camera, _settings.Clock.Enabled);
         _messages?.SetMicHotkey(Osd.MicHotkey);
+        _messages?.SetTopmostHotkey(Osd.TopmostHotkey);
         if (!Osd.ReplacesSystemFlyout) NativeVolumeFlyout.Restore();
     }
 
@@ -144,10 +172,37 @@ internal sealed class OsdHost
         _network.Dispose();
         _devices.Dispose();
         _messages?.Dispose();
+        _heat.Dispose();
+        _downloads.Dispose();
+        _disk.Dispose();
         _volume.Close();
         _info.Close();
         _brightnessOsd.Close();
         _toggles.Close();
+    }
+
+    private static void Shell(string target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Error("osd: open", ex);
+        }
+    }
+
+    private static void Explorer(string path)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Error("osd: show in folder", ex);
+        }
     }
 
     private static void HideNativeFlyout()

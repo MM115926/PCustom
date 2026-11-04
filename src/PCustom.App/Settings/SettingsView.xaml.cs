@@ -17,6 +17,12 @@ public partial class SettingsView : UserControl
     {
         InitializeComponent();
         _settings = settings;
+        _ = new PCustom.App.Shell.Collapsible("settings.general", GeneralHeader, GeneralBody, GeneralChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.dock", DockHeader, DockBody, DockChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.desktop", DesktopHeader, DesktopBody, DesktopChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.osd", OsdHeader, OsdBody, OsdChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.notices", NoticesHeader, NoticesBody, NoticesChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.keys", KeysHeader, KeysBody, KeysChevron, startsFolded: true);
         _onChanged = onChanged;
         _onMove = onMove;
         foreach (var m in modules)
@@ -35,6 +41,15 @@ public partial class SettingsView : UserControl
         AlwaysOpen.IsChecked = settings.AlwaysOpen;
         DockToggle.IsChecked = settings.Dock.Enabled;
         WinKeyToggle.IsChecked = settings.Dock.WinKeyShowsDock;
+        DockPreviewsToggle.IsChecked = settings.Dock.Previews;
+        DockNetToggle.IsChecked = settings.Dock.NetStats;
+        DockWeatherToggle.IsChecked = settings.Dock.Weather;
+        ClockAlarmToggle.IsChecked = settings.Clock.NextAlarm;
+        OsdHeatToggle.IsChecked = settings.Osd.Heat;
+        OsdDownloadsToggle.IsChecked = settings.Osd.Downloads;
+        OsdDiskToggle.IsChecked = settings.Osd.DiskSpace;
+        OsdTopmostToggle.IsChecked = settings.Osd.TopmostHotkey;
+        if (PCustom.App.Osd.ShellMessages.TopmostHotkeyName is { } topmost) OsdTopmostToggle.Content = $"{topmost} deja la ventana siempre encima";
         LauncherToggle.IsChecked = settings.Launcher.Enabled;
         ClockToggle.IsChecked = settings.Clock.Enabled;
         OsdVolumeToggle.IsChecked = settings.Osd.Volume;
@@ -58,6 +73,14 @@ public partial class SettingsView : UserControl
         _settings.AlwaysOpen = AlwaysOpen.IsChecked == true;
         _settings.Dock.Enabled = DockToggle.IsChecked == true;
         _settings.Dock.WinKeyShowsDock = WinKeyToggle.IsChecked == true;
+        _settings.Dock.Previews = DockPreviewsToggle.IsChecked == true;
+        _settings.Dock.NetStats = DockNetToggle.IsChecked == true;
+        _settings.Dock.Weather = DockWeatherToggle.IsChecked == true;
+        _settings.Clock.NextAlarm = ClockAlarmToggle.IsChecked == true;
+        _settings.Osd.Heat = OsdHeatToggle.IsChecked == true;
+        _settings.Osd.Downloads = OsdDownloadsToggle.IsChecked == true;
+        _settings.Osd.DiskSpace = OsdDiskToggle.IsChecked == true;
+        _settings.Osd.TopmostHotkey = OsdTopmostToggle.IsChecked == true;
         _settings.Launcher.Enabled = LauncherToggle.IsChecked == true;
         _settings.Clock.Enabled = ClockToggle.IsChecked == true;
         _settings.Osd.Volume = OsdVolumeToggle.IsChecked == true;
