@@ -39,16 +39,11 @@ internal sealed class ShellMessages : IDisposable
     private const int DBT_DEVICEARRIVAL = 0x8000;
     private const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
     private const int DBT_DEVTYP_VOLUME = 2;
-    private const uint MOD_ALT = 0x0001;
-    private const uint MOD_SHIFT = 0x0004;
-    private const uint MOD_WIN = 0x0008;
     private const uint MOD_NOREPEAT = 0x4000;
     private const int MicHotkeyId = 1;
     private const int TopmostHotkeyId = 2;
-    private const uint MOD_CONTROL = 0x0002;
 
     private readonly HwndSource _source;
-    private bool _hotkey;
 
     public ShellMessages()
     {
@@ -63,77 +58,82 @@ internal sealed class ShellMessages : IDisposable
     /// <summary>The microphone hotkey was pressed.</summary>
     public event Action? MicHotkey;
 
-    // Tried in order: other apps (keyboard utilities, Windows itself) often hold the first ones.
-    private static readonly (uint Modifiers, uint Key, string Name)[] MicCombos =
-    {
-        (MOD_WIN | MOD_SHIFT, 'A', "Win + Mayús + A"),
-        (MOD_WIN | MOD_ALT, 'M', "Win + Alt + M"),
-        (MOD_WIN | MOD_ALT, 'A', "Win + Alt + A"),
-    };
-
-    private static readonly (uint Modifiers, uint Key, string Name)[] TopmostCombos =
-    {
-        (MOD_WIN | MOD_CONTROL, 'T', "Win + Ctrl + T"),
-        (MOD_WIN | MOD_ALT, 'T', "Win + Alt + T"),
-        (MOD_WIN | MOD_CONTROL | MOD_ALT, 'T', "Win + Ctrl + Alt + T"),
-    };
-
     /// <summary>The "always in front" hotkey was pressed.</summary>
     public event Action? TopmostHotkey;
-
-    /// <summary>The "always in front" hotkey in use; null while off or taken.</summary>
-    public static string? TopmostHotkeyName { get; private set; }
-
-    private bool _topmost;
-
-    public void SetTopmostHotkey(bool on)
-    {
-        if (on == _topmost) return;
-        if (on)
-        {
-            foreach (var (modifiers, key, name) in TopmostCombos)
-            {
-                if (!RegisterHotKey(_source.Handle, TopmostHotkeyId, modifiers | MOD_NOREPEAT, key)) continue;
-                _topmost = true;
-                TopmostHotkeyName = name;
-                break;
-            }
-            Log.Info(_topmost ? $"topmost: hotkey {TopmostHotkeyName}" : "topmost: every hotkey taken");
-        }
-        else
-        {
-            UnregisterHotKey(_source.Handle, TopmostHotkeyId);
-            _topmost = false;
-            TopmostHotkeyName = null;
-        }
-    }
-
-    /// <summary>The microphone hotkey in use, for the settings; null while none could be had.</summary>
-    public static string? MicHotkeyName { get; private set; }
 
     /// <summary>A drive was added (true) or removed, by letter.</summary>
     public event Action<char, bool>? DriveChanged;
 
-    public void SetMicHotkey(bool on)
+    // Tried in order when none was chosen: other apps (keyboard utilities, Windows itself) often hold the first ones.
+    private static readonly HotkeyCombo[] MicCombos =
     {
-        if (on == _hotkey) return;
-        if (on)
+        new(HotkeyCombo.Win | HotkeyCombo.Shift, 'A'),
+        new(HotkeyCombo.Win | HotkeyCombo.Alt, 'M'),
+        new(HotkeyCombo.Win | HotkeyCombo.Alt, 'A'),
+    };
+
+    private static readonly HotkeyCombo[] TopmostCombos =
+    {
+        new(HotkeyCombo.Win | HotkeyCombo.Control, 'T'),
+        new(HotkeyCombo.Win | HotkeyCombo.Alt, 'T'),
+        new(HotkeyCombo.Win | HotkeyCombo.Control | HotkeyCombo.Alt, 'T'),
+    };
+
+    private readonly Slot _mic = new(MicHotkeyId, "mic", MicCombos);
+    private readonly Slot _topmost = new(TopmostHotkeyId, "topmost", TopmostCombos);
+
+    /// <summary>The microphone hotkey in use, for the settings; null while off or taken.</summary>
+    public static string? MicHotkeyName { get; private set; }
+
+    /// <summary>The "always in front" hotkey in use; null while off or taken.</summary>
+    public static string? TopmostHotkeyName { get; private set; }
+
+    /// <summary>On, but its combination (the chosen one, or every default) belongs to another app.</summary>
+    public static bool MicHotkeyTaken { get; private set; }
+
+    public static bool TopmostHotkeyTaken { get; private set; }
+
+    /// <param name="chosen">The combination picked in the settings; null for the first free default.</param>
+    public void SetMicHotkey(bool on, HotkeyCombo? chosen = null)
+    {
+        Set(_mic, on, chosen);
+        MicHotkeyName = _mic.Name;
+        MicHotkeyTaken = on && _mic.Active is null;
+    }
+
+    public void SetTopmostHotkey(bool on, HotkeyCombo? chosen = null)
+    {
+        Set(_topmost, on, chosen);
+        TopmostHotkeyName = _topmost.Name;
+        TopmostHotkeyTaken = on && _topmost.Active is null;
+    }
+
+    private void Set(Slot slot, bool on, HotkeyCombo? chosen)
+    {
+        if (on == slot.On && chosen == slot.Chosen) return;
+        if (slot.Active is not null) UnregisterHotKey(_source.Handle, slot.Id);
+        slot.Active = null;
+        slot.On = on;
+        slot.Chosen = chosen;
+        if (!on) return;
+        foreach (var combo in chosen is { } c ? new[] { c } : slot.Defaults)
         {
-            foreach (var (modifiers, key, name) in MicCombos)
-            {
-                if (!RegisterHotKey(_source.Handle, MicHotkeyId, modifiers | MOD_NOREPEAT, key)) continue;
-                _hotkey = true;
-                MicHotkeyName = name;
-                break;
-            }
-            Log.Info(_hotkey ? $"mic: hotkey {MicHotkeyName}" : "mic: every hotkey taken");
+            if (!RegisterHotKey(_source.Handle, slot.Id, combo.Modifiers | MOD_NOREPEAT, combo.Key)) continue;
+            slot.Active = combo;
+            break;
         }
-        else
-        {
-            UnregisterHotKey(_source.Handle, MicHotkeyId);
-            _hotkey = false;
-            MicHotkeyName = null;
-        }
+        Log.Info(slot.Active is not null ? $"{slot.Log}: hotkey {slot.Name}" : $"{slot.Log}: hotkey taken ({(chosen is null ? "every default" : "chosen")})");
+    }
+
+    private sealed class Slot(int id, string log, HotkeyCombo[] defaults)
+    {
+        public int Id { get; } = id;
+        public string Log { get; } = log;
+        public HotkeyCombo[] Defaults { get; } = defaults;
+        public bool On { get; set; }
+        public HotkeyCombo? Chosen { get; set; }
+        public HotkeyCombo? Active { get; set; }
+        public string? Name => Active?.Describe(HotkeyRecorder.KeyName);
     }
 
     public void Dispose()

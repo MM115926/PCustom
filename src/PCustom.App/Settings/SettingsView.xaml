@@ -40,6 +40,28 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
+        <!-- The current combination; a click records a new one. -->
+        <Style x:Key="KeyChip" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip" Background="#1AFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                CornerRadius="5" Padding="8,3">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="#2EFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="CheckBox" BasedOn="{StaticResource Switch}">
             <Setter Property="Margin" Value="0,3,0,3"/>
         </Style>
@@ -166,10 +188,20 @@
                     <TextBlock Style="{StaticResource BlockTitle}" Text="Atajos de teclado"/>
                 </DockPanel>
                 <StackPanel x:Name="KeysBody" Style="{StaticResource BlockBody}">
-                    <CheckBox x:Name="OsdMicHotkeyToggle" Content="Atajo para silenciar el micrófono" Click="OnChanged"/>
-                    <CheckBox x:Name="OsdTopmostToggle" Content="Atajo para dejar una ventana siempre encima" Click="OnChanged"/>
-                    <TextBlock Style="{StaticResource Note}"
-                               Text="Si otro programa ya usa la combinación, PCustom prueba la siguiente; aquí sale la que funciona."/>
+                    <CheckBox x:Name="OsdMicHotkeyToggle" Content="Silenciar el micrófono" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="MicKeysButton" Style="{StaticResource KeyChip}" Click="OnRecordClick" Tag="mic"/>
+                        <Button x:Name="MicKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
+                                Click="OnKeysResetClick" Tag="mic" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <CheckBox x:Name="OsdTopmostToggle" Content="Dejar la ventana siempre encima" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="TopmostKeysButton" Style="{StaticResource KeyChip}" Click="OnRecordClick" Tag="topmost"/>
+                        <Button x:Name="TopmostKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
+                                Click="OnKeysResetClick" Tag="topmost" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="KeysNote" Style="{StaticResource Note}"
+                               Text="Haz clic en la combinación y pulsa la nueva (Esc cancela). Necesita Ctrl, Alt, Mayús o Win, salvo las teclas F."/>
                 </StackPanel>
             </StackPanel>
         </Border>
