@@ -106,10 +106,7 @@
                                Text="Oculta la barra de Windows en todos los monitores. Al desactivarla o cerrar PCustom vuelve a aparecer."/>
                     <CheckBox x:Name="WinKeyToggle" Content="Tecla Windows muestra la barra" Click="OnChanged"/>
                     <CheckBox x:Name="DockPreviewsToggle" Content="Vista previa de las ventanas al pasar el ratón" Click="OnChanged"/>
-                    <CheckBox x:Name="DockNetToggle" Content="Ping y velocidad de internet" Click="OnChanged"/>
-                    <CheckBox x:Name="DockWeatherToggle" Content="El tiempo" Click="OnChanged"/>
-                    <TextBlock Style="{StaticResource Note}"
-                               Text="De Open-Meteo. La ubicación es aproximada (por la conexión), porque la de Windows está desactivada."/>
+                    <CheckBox x:Name="DockVolumeToggle" Content="La rueda sobre una app cambia su volumen" Click="OnChanged"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -131,6 +128,26 @@
                                Text="Se desvanece al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad y el doble clic lo centra."/>
                     <CheckBox x:Name="ClockAlarmToggle" Content="Próxima alarma bajo el reloj" Click="OnChanged"/>
                     <CheckBox x:Name="ClockChronoToggle" Content="Cronómetro bajo el reloj" Click="OnChanged"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Info panel -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="InfoHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="InfoChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE9D9;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Panel de información"/>
+                </DockPanel>
+                <StackPanel x:Name="InfoBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="InfoToggle" Content="Panel flotante de información" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Como el reloj: se aparta al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad, y al dejar el ratón sobre el tiempo o el ping ves las próximas horas o el último minuto."/>
+                    <CheckBox x:Name="InfoNetToggle" Content="Velocidad de internet y ping" Click="OnChanged"/>
+                    <CheckBox x:Name="InfoWeatherToggle" Content="El tiempo" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="De Open-Meteo. La ubicación es aproximada (por la conexión), porque la de Windows está desactivada."/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -172,6 +189,7 @@
                     <CheckBox x:Name="OsdSongToggle" Content="Canción nueva de Spotify" Click="OnChanged"/>
                     <CheckBox x:Name="OsdDownloadsToggle" Content="Descarga terminada" Click="OnChanged"/>
                     <CheckBox x:Name="OsdDiskToggle" Content="Poco espacio en el disco" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdEyesToggle" Content="Descanso de la vista cada 20 minutos" Click="OnChanged"/>
                     <CheckBox x:Name="OsdHeatToggle" Content="Gráfica demasiado caliente" Click="OnChanged"/>
                     <TextBlock Style="{StaticResource Note}"
                                Text="Solo la gráfica NVIDIA: la temperatura del procesador no se puede leer sin permisos de administrador."/>

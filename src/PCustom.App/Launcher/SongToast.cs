@@ -34,6 +34,7 @@ internal sealed class SongToast : Window
         FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
     };
     private readonly TextBlock _artist = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _status = new() { FontSize = 10.5, FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI Variable Text, Segoe UI") };
     private readonly TranslateTransform _slide = new();
     private bool _leaving;
 
@@ -50,7 +51,9 @@ internal sealed class SongToast : Window
 
         _title.Foreground = (Brush)Application.Current.FindResource("TextPrimary");
         _artist.Foreground = (Brush)Application.Current.FindResource("TextSubtle");
+        _status.Foreground = (Brush)Application.Current.FindResource("TextSubtle");
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Width = 220 };
+        text.Children.Add(_status);
         text.Children.Add(_title);
         text.Children.Add(_artist);
         var lyrics = new Button
@@ -93,8 +96,11 @@ internal sealed class SongToast : Window
         };
     }
 
-    public void Present(string title, string artist, BitmapSource? cover)
+    /// <param name="status">"⏸ En pausa" or "▶ Reproduciendo" when only the playing state changed; null for a new song.</param>
+    public void Present(string title, string artist, BitmapSource? cover, string? status = null)
     {
+        _status.Text = status ?? "";
+        _status.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
         _title.Text = title;
         _artist.Text = artist;
         _artist.Visibility = string.IsNullOrWhiteSpace(artist) ? Visibility.Collapsed : Visibility.Visible;
