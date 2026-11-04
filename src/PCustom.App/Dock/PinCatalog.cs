@@ -81,7 +81,9 @@ internal sealed class PinCatalog : IDisposable
         {
             if (pin.Kind == PinKind.AppId)
             {
-                if (!ShellHelper.ActivateApplication(pin.Target))
+                // Only packaged apps ("Family!App") can be activated; the ids the shell gives desktop apps
+                // (Chrome, File Explorer) start from the Apps folder instead.
+                if (!pin.Target.Contains('!') || !ShellHelper.ActivateApplication(pin.Target))
                     Process.Start(new ProcessStartInfo("explorer.exe", @"shell:AppsFolder\" + pin.Target) { UseShellExecute = true });
             }
             else
