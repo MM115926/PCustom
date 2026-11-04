@@ -78,15 +78,15 @@ internal abstract class OsdWindow : Window
 
     protected virtual void OnHidden() { }
 
-    // Windows' own volume flyout takes the band right above the bottom edge and cannot be turned off:
-    // the indicators sit just over it so both stay readable.
-    private const double AboveSystemFlyout = 56;
+    // Windows' own volume flyout takes the band right above the bottom edge: while it could not be
+    // hidden, the indicators sit just over it so both stay readable.
+    private static double BottomGap => NativeVolumeFlyout.Hidden ? 8 : 56;
 
     private void Place()
     {
         var area = SystemParameters.WorkArea;
         Left = area.Left + (area.Width - ActualWidth) / 2;
-        Top = area.Bottom - ActualHeight - AboveSystemFlyout;
+        Top = area.Bottom - ActualHeight - BottomGap;
     }
 
     private void Leave()
