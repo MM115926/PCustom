@@ -172,6 +172,7 @@ public partial class ClockWindow : Window
             if (_cells[i].Text != s) _cells[i].Text = s;
         }
         ShowNextAlarm(now);
+        ShowChrono();
         // Wake just after the next whole second, so the seconds change on time.
         _tick.Interval = TimeSpan.FromMilliseconds(1000 - now.Millisecond + 5);
     }
@@ -208,6 +209,23 @@ public partial class ClockWindow : Window
         ShowDeviceUse();
     }
 
+    // ---- Stopwatch ----
+
+    private string? _chronoText;
+    private bool _chronoRunning;
+
+    private void ShowChrono()
+    {
+        var c = PCustom.App.Launcher.ChronoClock.Current;
+        var text = _settings.Chrono && c.Used
+            ? PCustom.Core.Shell.Chrono.Format(c.Elapsed(PCustom.App.Launcher.ChronoClock.Now), tenths: false)
+            : null;
+        if (text == _chronoText && c.Running == _chronoRunning) return;
+        _chronoText = text;
+        _chronoRunning = c.Running;
+        ShowDeviceUse();
+    }
+
     // ---- Microphone and camera in use ----
 
     private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
@@ -233,7 +251,8 @@ public partial class ClockWindow : Window
         var mic = DeviceUse.MicrophoneShown;
         var camera = DeviceUse.CameraShown;
         var alarm = _alarmText;
-        if (mic.Count == 0 && camera.Count == 0 && alarm is null)
+        var chrono = _chronoText;
+        if (mic.Count == 0 && camera.Count == 0 && alarm is null && chrono is null)
         {
             if (_useShown)
             {
@@ -258,6 +277,7 @@ public partial class ClockWindow : Window
         Add("", MicBrush, mic);
         Add("", CameraBrush, camera);
         if (alarm is not null) Add("", AlarmBrush, new[] { alarm });
+        if (chrono is not null) Add(_chronoRunning ? "\uE768" : "\uE769", AlarmBrush, new[] { chrono });
         if (_useShown) return;
         _useShown = true;
         if (UseRow.Visibility != Visibility.Visible)
