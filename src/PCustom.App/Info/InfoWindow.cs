@@ -223,6 +223,15 @@ internal sealed class InfoWindow : Window
         _flyout.Present(over);
     }
 
+    private void DebugDetail(string what, FrameworkElement over)
+    {
+        Log.Info($"info debug: {what} (hours={WeatherNow.Hours.Count})");
+        _detail = what;
+        _flyout.Body = what == "weather" ? InfoDetails.Forecast() : InfoDetails.Ping();
+        _flyout.Present(over);
+        Log.Info(FormattableString.Invariant($"info debug: card at {_flyout.Left:0},{_flyout.Top:0} size {_flyout.ActualWidth:0}x{_flyout.ActualHeight:0} visible={_flyout.IsVisible} opacity={_flyout.Opacity:0.00}"));
+    }
+
     private void EndDetail()
     {
         _detailDelay.Stop();
@@ -362,6 +371,10 @@ internal sealed class InfoWindow : Window
     private void UpdateFullscreen()
     {
         if (_hwnd == IntPtr.Zero) return;
+        // Agent checks without the pointer: show a detail card as if rested on.
+        if (DebugFlags.Consume("info-forecast")) DebugDetail("weather", _weatherPart);
+        if (DebugFlags.Consume("info-ping")) DebugDetail("ping", _netPart);
+        if (DebugFlags.Consume("info-detail-hide")) EndDetail();
         Native.SHQueryUserNotificationState(out var state);
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
         Native.GetMonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST), ref info);
