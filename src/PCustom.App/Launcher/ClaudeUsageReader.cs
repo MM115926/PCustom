@@ -71,6 +71,11 @@ internal sealed class ClaudeUsageReader
 
     private bool _restored;
     private bool _dirty;
+    // Reused by every read (always under the lock): new buffers per changed transcript would pile up
+    // on the large-object heap, which is only swept by a full collection.
+    private readonly byte[] _buffer = new byte[64 * 1024];
+    private MemoryStream _line = new();
+    private const int KeptLineCapacity = 256 * 1024;
 
     /// <summary>Reads what was added since the last call. Thread-safe; slow on the first call.</summary>
     public UsageReport Refresh()
@@ -150,8 +155,9 @@ internal sealed class ClaudeUsageReader
         var (project, session) = Identify(file);
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         stream.Seek(offset, SeekOrigin.Begin);
-        var buffer = new byte[1 << 20];
-        var line = new MemoryStream();
+        var buffer = _buffer;
+        var line = _line;
+        line.SetLength(0);
         long consumed = offset;
         int read;
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
@@ -174,6 +180,8 @@ internal sealed class ClaudeUsageReader
         }
         // A line still being written is left for the next read.
         _offsets[file] = consumed;
+        // One huge tool output must not keep its buffer alive for good.
+        if (line.Capacity > KeptLineCapacity) _line = new MemoryStream();
     }
 
     private void HandleLine(ReadOnlySpan<byte> bytes, string project, string session)
