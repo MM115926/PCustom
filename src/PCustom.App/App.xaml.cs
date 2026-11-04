@@ -71,6 +71,7 @@ public partial class App : Application
         {
             Log.Info("session ending");
             _exitRequested = true;
+            _launcher?.Flush();
             _dock?.Stop();
         };
 

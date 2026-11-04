@@ -658,11 +658,11 @@ public partial class LauncherPanel : Window
         return true;
     }
 
-    private static string UseText(RecentApp app, DateTimeOffset now)
-    {
-        var today = AppUsage.MinutesToday(app, now);
-        return today >= 1 ? $"hoy {AppUsage.FormatMinutes(today)}" : RelativeTime.Format(app.LastUsed, now);
-    }
+    // All-time minutes in front, not today's: the ranking carries over from day to day and so does this.
+    private string UseText(RecentApp app, DateTimeOffset now) =>
+        _settings.ScreenTotals.TryGetValue(ScreenTime.KeyOf(app), out var total) && total.Minutes >= 1
+            ? $"{AppUsage.FormatMinutes(total.Minutes)} en total"
+            : RelativeTime.Format(app.LastUsed, now);
 
     // Icons load asynchronously inside ManagedShell; one shell item per app for the process lifetime.
     private ShellItem IconFor(RecentApp app)

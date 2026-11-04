@@ -101,14 +101,18 @@ public static class ScreenTime
 }
 
 /// <summary>
-/// How much an app is used: minutes in front, fading with a one-week half-life so habits outrank
-/// old binges. A day adds at most <see cref="DailyCapMinutes"/>, so one long session with an app
-/// opened once does not outrank the apps used every day.
+/// How much an app is used: minutes in front, plus a share of the minutes it stays open behind
+/// (a terminal left working), carried from day to day and fading with a one-month half-life, so the
+/// ranking builds up and only slowly forgets apps no longer used. A day adds at most
+/// <see cref="DailyCapMinutes"/>, so one long session with an app opened once does not outrank the
+/// apps used every day.
 /// </summary>
 public static class AppUsage
 {
-    public const double HalfLifeDays = 7;
+    public const double HalfLifeDays = 30;
     public const double DailyCapMinutes = 120;
+    /// <summary>An open window behind others counts this much of a minute in front.</summary>
+    public const double OpenWeight = 0.25;
 
     public static double Score(RecentApp app, DateTimeOffset now)
     {
@@ -117,18 +121,14 @@ public static class AppUsage
         return days <= 0 ? app.Score : app.Score * Math.Pow(0.5, days / HalfLifeDays);
     }
 
+    /// <summary>Time in front: counts in full, and as screen time.</summary>
     public static void Accrue(RecentApp app, TimeSpan span, DateTimeOffset now)
     {
         if (span <= TimeSpan.Zero) return;
-        var day = DayOf(now);
-        if (app.Day != day)
-        {
-            app.Day = day;
-            app.TodayMinutes = 0;
-        }
+        StartDay(app, now);
         var minutes = span.TotalMinutes;
-        var counted = Math.Clamp(DailyCapMinutes - app.TodayMinutes, 0, minutes);
         app.TodayMinutes += minutes;
+        AddScore(app, minutes, now);
         var week = WeekOf(now);
         if (app.Week != week)
         {
@@ -136,9 +136,32 @@ public static class AppUsage
             app.WeekMinutes = 0;
         }
         app.WeekMinutes += minutes;
+        app.LastUsed = now;
+    }
+
+    /// <summary>Time open behind other windows: counts at <see cref="OpenWeight"/>, never as screen time.</summary>
+    public static void AccrueOpen(RecentApp app, TimeSpan span, DateTimeOffset now)
+    {
+        if (span <= TimeSpan.Zero) return;
+        StartDay(app, now);
+        AddScore(app, span.TotalMinutes * OpenWeight, now);
+    }
+
+    private static void StartDay(RecentApp app, DateTimeOffset now)
+    {
+        var day = DayOf(now);
+        if (app.Day == day) return;
+        app.Day = day;
+        app.TodayMinutes = 0;
+        app.TodayCounted = 0;
+    }
+
+    private static void AddScore(RecentApp app, double minutes, DateTimeOffset now)
+    {
+        var counted = Math.Clamp(DailyCapMinutes - app.TodayCounted, 0, minutes);
+        app.TodayCounted += counted;
         app.Score = Score(app, now) + counted;
         app.ScoredAt = now;
-        app.LastUsed = now;
     }
 
     public static double MinutesToday(RecentApp app, DateTimeOffset now) =>
