@@ -4,3 +4,4 @@ obj/
 artifacts/
 *.user
 .vs/
+installer/PCustom.Setup/payload/
