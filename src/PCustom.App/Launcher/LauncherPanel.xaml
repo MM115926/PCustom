@@ -1,0 +1,623 @@
+<Window x:Class="PCustom.App.Launcher.LauncherPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PCustom Launcher Menu"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" ShowActivated="False"
+        AllowsTransparency="True" Background="Transparent"
+        SizeToContent="WidthAndHeight"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
+        Foreground="{StaticResource TextPrimary}">
+    <Window.Resources>
+        <SolidColorBrush x:Key="CardFill" Color="#F2202024"/>
+        <SolidColorBrush x:Key="CardEdge" Color="#26FFFFFF"/>
+
+        <Style x:Key="CategoryRow" TargetType="Button" BasedOn="{StaticResource RowButton}">
+            <Setter Property="Margin" Value="0,1"/>
+        </Style>
+
+        <Style x:Key="UsageTab" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextSubtle}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="9,2">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="RowAction" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Opacity" Value="0.55"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="Root" Margin="8">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="Slide"/>
+        </Grid.RenderTransform>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="ColA" Width="Auto"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition x:Name="ColB" Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Categories: hovering one unfolds its list in the second card. -->
+        <Border x:Name="MainCard" Grid.Column="0" Width="176" VerticalAlignment="Top"
+                Background="{StaticResource CardFill}" BorderBrush="{StaticResource CardEdge}" BorderThickness="1"
+                CornerRadius="8" Padding="6">
+            <StackPanel>
+                <Button x:Name="ClaudeRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Claude Code" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="AppsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Apps más usadas" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="ScreenRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE823;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Tiempo de pantalla" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="ProjectsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Proyectos" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="SpotifyRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Spotify" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="CryptoRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE9D2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Cripto" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+                <Button x:Name="AlarmsRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="AlarmsRowText" Text="Alarmas" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
+                <Button x:Name="ChronoRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE823;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ChronoRowText" Text="Cronómetro" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
+                <Button x:Name="NoteRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE70B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock Text="Nota" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
+                <!-- Claude Code at a glance: plan use left (battery-like bars) and today's tokens. -->
+                <Border x:Name="UsageFooter" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0"
+                        Margin="0,6,0,0" Padding="0,4,0,0" Visibility="Collapsed">
+                    <Button x:Name="UsageRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick"
+                            HorizontalContentAlignment="Stretch">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <DockPanel>
+                                <TextBlock Text="5h" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,0,5,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="FiveHourLeft" DockPanel.Dock="Right" FontSize="10" Margin="5,0,0,0"
+                                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Text="—"/>
+                                <ProgressBar x:Name="FiveHourBar" Style="{StaticResource ThinBar}" Height="3"
+                                             VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Grid.Column="2">
+                                <TextBlock Text="Sem" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,0,5,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="WeekLeft" DockPanel.Dock="Right" FontSize="10" Margin="5,0,0,0"
+                                           Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Text="—"/>
+                                <ProgressBar x:Name="WeekBar" Style="{StaticResource ThinBar}" Height="3"
+                                             VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Grid>
+                        <TextBlock x:Name="UsageToday" Style="{StaticResource SubtleText}" FontSize="10" Margin="0,5,0,0"
+                                   TextTrimming="CharacterEllipsis" Text="Hoy …"/>
+                    </StackPanel>
+                    </Button>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="SubCard" Grid.Column="2" Width="320" VerticalAlignment="Top" Visibility="Hidden"
+                Background="{StaticResource CardFill}" BorderBrush="{StaticResource CardEdge}" BorderThickness="1"
+                CornerRadius="8" Padding="8,8,8,6">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="SubSlide"/>
+            </Border.RenderTransform>
+            <StackPanel>
+                <TextBlock x:Name="SubHeader" Style="{StaticResource ModuleHeader}" Margin="6,0,0,6"/>
+
+                <!-- Claude Code sessions -->
+                <StackPanel x:Name="SessionsPanel">
+                    <TextBlock x:Name="SessionsEmpty" Style="{StaticResource SubtleText}" Margin="6,2,6,6"
+                               TextWrapping="Wrap" Text="No hay sesiones de Claude Code todavía."/>
+                    <ItemsControl x:Name="SessionList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource RowButton}" Click="OnSessionClick"
+                                        ToolTip="{Binding Tip}" Opacity="{Binding RowOpacity}">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0">
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE710;"
+                                                    ToolTip="Nueva sesión en este proyecto" Click="OnNewSessionClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="{Binding PinGlyph}"
+                                                    ToolTip="{Binding PinTip}" Click="OnPinSessionClick"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="6" Height="6" Fill="{StaticResource Accent}" Margin="0,0,5,0"
+                                                         VerticalAlignment="Center" Visibility="{Binding OpenDot}"/>
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Project folders Claude Code has worked in -->
+                <StackPanel x:Name="ProjectsPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="ProjectsEmpty" Style="{StaticResource SubtleText}" Margin="6,2,6,6"
+                               TextWrapping="Wrap" Text="Aún no hay proyectos de Claude Code."/>
+                    <ItemsControl x:Name="ProjectList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource RowButton}" Click="OnProjectClick"
+                                        ToolTip="Nueva sesión de Claude aquí">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0">
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE943;"
+                                                    ToolTip="Abrir en VS Code" Click="OnProjectCodeClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE838;"
+                                                    ToolTip="Abrir carpeta" Click="OnProjectFolderClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE756;"
+                                                    ToolTip="Abrir Terminal aquí" Click="OnProjectTerminalClick"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Spotify -->
+                <!-- Claude Code usage: where the tokens went, as a donut by project. -->
+                <StackPanel x:Name="UsagePanel" Visibility="Collapsed" Margin="6,0,6,4">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="UsageTodayTab" Style="{StaticResource UsageTab}" Content="Hoy" Click="OnUsageTabClick"/>
+                        <Button x:Name="UsageWeekTab" Style="{StaticResource UsageTab}" Content="Semana" Click="OnUsageTabClick"/>
+                        <Button x:Name="UsageTotalTab" Style="{StaticResource UsageTab}" Content="Total" Click="OnUsageTabClick"/>
+                    </StackPanel>
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Left" Width="112" Height="112" Margin="0,0,14,0">
+                            <Canvas x:Name="Donut" Width="112" Height="112"/>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="DonutTotal" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                           Foreground="{StaticResource TextPrimary}"/>
+                                <TextBlock x:Name="DonutCaption" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="FiveHourDetail" FontSize="11.5" Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock x:Name="FiveHourRenew" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                            <TextBlock x:Name="WeekDetail" FontSize="11.5" Foreground="{StaticResource TextPrimary}" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="WeekRenew" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                            <TextBlock x:Name="UsageSessions" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- Every project, two columns; the wheel scrolls a long list. -->
+                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,6,0,0">
+                        <Grid>
+                            <TextBlock x:Name="UsageEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap"
+                                       Text="Sin uso en este periodo." Visibility="Collapsed"/>
+                            <ScrollViewer MaxHeight="152" VerticalScrollBarVisibility="Hidden">
+                                <ItemsControl x:Name="UsageLegend">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <!-- Hovering a project lights its slice and names it in the middle of the donut. -->
+                                            <Border CornerRadius="5" Padding="4,2" Margin="0,0,6,0" Background="Transparent"
+                                                    MouseEnter="OnLegendEnter" MouseLeave="OnLegendLeave">
+                                                <DockPanel>
+                                                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
+                                                             Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="10.5"
+                                                               Style="{StaticResource SubtleText}" Margin="4,0,0,0"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{StaticResource TextPrimary}"/>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Screen time: minutes in front per app, today or this week. -->
+                <StackPanel x:Name="ScreenPanel" Visibility="Collapsed" Margin="6,0,6,4">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="ScreenTodayTab" Style="{StaticResource UsageTab}" Content="Hoy" Click="OnScreenTabClick"/>
+                        <Button x:Name="ScreenWeekTab" Style="{StaticResource UsageTab}" Content="Semana" Click="OnScreenTabClick"/>
+                        <Button x:Name="ScreenTotalTab" Style="{StaticResource UsageTab}" Content="Total" Click="OnScreenTabClick"/>
+                    </StackPanel>
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Left" Width="112" Height="112" Margin="0,0,14,0">
+                            <Canvas x:Name="ScreenDonut" Width="112" Height="112"/>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="ScreenTotal" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                           Foreground="{StaticResource TextPrimary}"/>
+                                <TextBlock x:Name="ScreenCaption" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="ScreenTop" FontSize="11.5" Foreground="{StaticResource TextPrimary}"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ScreenCount" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="ScreenSince" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- This week, day by day, and how it compares with the last one. -->
+                    <StackPanel x:Name="WeekPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                        <UniformGrid x:Name="WeekBars" Rows="1" Columns="7" Height="52"/>
+                        <TextBlock x:Name="ScreenCompare" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,6,0,0">
+                        <Grid>
+                            <TextBlock x:Name="ScreenEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap"
+                                       Text="Aún no hay tiempo registrado en este periodo." Visibility="Collapsed"/>
+                            <ScrollViewer MaxHeight="152" VerticalScrollBarVisibility="Hidden">
+                                <ItemsControl x:Name="ScreenLegend">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="5" Padding="4,2" Margin="0,0,6,0" Background="Transparent"
+                                                    MouseEnter="OnLegendEnter" MouseLeave="OnLegendLeave">
+                                                <DockPanel>
+                                                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding Brush}"
+                                                             Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Share}" FontSize="10.5"
+                                                               Style="{StaticResource SubtleText}" Margin="4,0,0,0"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{StaticResource TextPrimary}"/>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Crypto: euro price and the last 24 hours, green up, red down. -->
+                <StackPanel x:Name="CryptoPanel" Visibility="Collapsed" Margin="6,0,6,4" MinWidth="230">
+                    <ItemsControl x:Name="CryptoList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4">
+                                    <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="14"
+                                            Background="{Binding CoinBrush}" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding Letter}" FontWeight="Bold" FontSize="12" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Price}" FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Right"/>
+                                        <TextBlock Text="{Binding Change}" FontSize="11" Foreground="{Binding ChangeBrush}"
+                                                   HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextPrimary}"/>
+                                        <TextBlock Text="{Binding Symbol}" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="CryptoStatus" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- Alarms and timers: set with the wheel or the arrows (the menu never takes the keyboard). -->
+                <!-- Stopwatch: start / pause, laps (newest first), reset. -->
+                <StackPanel x:Name="ChronoPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="250">
+                    <TextBlock x:Name="ChronoTime" Text="00:00,0" FontSize="34" FontWeight="Light" HorizontalAlignment="Center"
+                               Foreground="{StaticResource TextPrimary}" Typography.NumeralAlignment="Tabular" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="ChronoStartButton" Style="{StaticResource LinkButton}" Content="Iniciar"
+                                Click="OnChronoStartClick" Margin="0,0,18,0"/>
+                        <Button x:Name="ChronoLapButton" Style="{StaticResource LinkButton}" Content="Vuelta"
+                                Click="OnChronoLapClick" Margin="0,0,18,0"/>
+                        <Button x:Name="ChronoResetButton" Style="{StaticResource LinkButton}" Content="Reiniciar"
+                                Click="OnChronoResetClick"/>
+                    </StackPanel>
+                    <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel x:Name="ChronoLaps"/>
+                    </ScrollViewer>
+                </StackPanel>
+
+                <!-- Quick note: saved as typed. -->
+                <StackPanel x:Name="NotePanel" Visibility="Collapsed" Margin="6,0,6,4" Width="260">
+                    <TextBox x:Name="NoteBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" MaxHeight="280"
+                             VerticalScrollBarVisibility="Auto" Background="#14FFFFFF" Foreground="{StaticResource TextPrimary}"
+                             CaretBrush="{StaticResource TextPrimary}" SelectionBrush="{StaticResource Accent}"
+                             BorderThickness="0" Padding="8,6" FontSize="12.5" FocusVisualStyle="{x:Null}"
+                             PreviewMouseLeftButtonDown="OnNoteMouseDown" TextChanged="OnNoteChanged"/>
+                    <TextBlock Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"
+                               Text="Haz clic para escribir; se guarda sola."/>
+                </StackPanel>
+
+                <StackPanel x:Name="AlarmsPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="250">
+                    <StackPanel x:Name="AlarmListView">
+                        <TextBlock x:Name="AlarmsEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="No hay alarmas ni temporizadores."/>
+                        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Hidden">
+                            <ItemsControl x:Name="AlarmList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="4,4" Opacity="{Binding RowOpacity}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource RowAction}" Content="{Binding ToggleGlyph}"
+                                                            ToolTip="{Binding ToggleTip}" Click="OnAlarmToggleClick"/>
+                                                    <Button Style="{StaticResource RowAction}" Content="&#xE70F;"
+                                                            ToolTip="Modificar" Click="OnAlarmEditClick"/>
+                                                    <Button Style="{StaticResource RowAction}" Content="&#xE711;"
+                                                            ToolTip="Borrar" Click="OnAlarmDeleteClick"/>
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Big}" FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource SubtleText}" FontSize="10.5"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="NewAlarmButton" Style="{StaticResource LinkButton}" Content="+ Alarma"
+                                    Click="OnNewAlarmClick" Margin="0,0,16,0"/>
+                            <Button x:Name="NewTimerButton" Style="{StaticResource LinkButton}" Content="+ Temporizador"
+                                    Click="OnNewTimerClick"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="AlarmEditor" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button x:Name="EditAlarmTab" Style="{StaticResource UsageTab}" Content="A una hora" Click="OnEditKindClick"/>
+                            <Button x:Name="EditTimerTab" Style="{StaticResource UsageTab}" Content="Dentro de" Click="OnEditKindClick"/>
+                        </StackPanel>
+                        <Grid HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70E;" FontSize="11" Tag="h"
+                                        HorizontalAlignment="Center" Click="OnSpinUp"/>
+                                <Border Background="#14FFFFFF" CornerRadius="6" Padding="10,2" Tag="h"
+                                        MouseWheel="OnSpinWheel" ToolTip="Rueda para cambiar">
+                                    <TextBlock x:Name="SpinHours" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextPrimary}" Text="00"/>
+                                </Border>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70D;" FontSize="11" Tag="h"
+                                        HorizontalAlignment="Center" Click="OnSpinDown"/>
+                                <TextBlock x:Name="SpinHoursUnit" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text=":" FontSize="26" Margin="6,0" VerticalAlignment="Center"
+                                       Foreground="{StaticResource TextSubtle}"/>
+                            <StackPanel Grid.Column="2">
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70E;" FontSize="11" Tag="m"
+                                        HorizontalAlignment="Center" Click="OnSpinUp"/>
+                                <Border Background="#14FFFFFF" CornerRadius="6" Padding="10,2" Tag="m"
+                                        MouseWheel="OnSpinWheel" ToolTip="Rueda para cambiar">
+                                    <TextBlock x:Name="SpinMinutes" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextPrimary}" Text="00"/>
+                                </Border>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70D;" FontSize="11" Tag="m"
+                                        HorizontalAlignment="Center" Click="OnSpinDown"/>
+                                <TextBlock x:Name="SpinMinutesUnit" Style="{StaticResource SubtleText}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                        <WrapPanel x:Name="QuickTimes" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                        <CheckBox x:Name="DailyCheck" Style="{StaticResource Switch}" Content="Cada día" Margin="0,8,0,0"
+                                  HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="EditWhen" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,6,0,0"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="Qué hacer" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,10,0,4"/>
+                        <WrapPanel x:Name="ActionChips"/>
+                        <TextBlock x:Name="PowerNote" Style="{StaticResource SubtleText}" FontSize="10" TextWrapping="Wrap"
+                                   Margin="0,4,0,0" Visibility="Collapsed"
+                                   Text="Antes avisa 30 s en el centro de la pantalla, con un botón para cancelarlo."/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                            <Button Style="{StaticResource LinkButton}" Content="Cancelar" Click="OnEditCancelClick" Margin="0,0,16,0"/>
+                            <Button Style="{StaticResource LinkButton}" Content="Guardar" FontWeight="SemiBold" Click="OnEditSaveClick"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="SpotifyPanel" Visibility="Collapsed" Margin="6,0,6,4">
+                    <StackPanel x:Name="SpotifyIdle">
+                        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="Spotify no está sonando."/>
+                        <Button Style="{StaticResource LinkButton}" Content="Abrir Spotify" HorizontalAlignment="Left"
+                                Click="OnOpenSpotifyClick"/>
+                    </StackPanel>
+                    <StackPanel x:Name="SpotifyNow" Visibility="Collapsed">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Left" Width="64" Height="64" CornerRadius="6" Margin="0,0,12,0"
+                                    Background="#1FFFFFFF" ClipToBounds="True">
+                                <Image x:Name="SpotifyCover" Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="SpotifyTitle" FontWeight="SemiBold" FontSize="13"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SpotifyArtist" Style="{StaticResource SubtleText}"
+                                           TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <!-- Progress: a click on the track jumps there when Spotify allows seeking. -->
+                        <Grid x:Name="SpotifyTrack" Height="14" Margin="0,10,0,0" Background="Transparent"
+                              MouseLeftButtonDown="OnSpotifyTrackDown">
+                            <Border Height="4" CornerRadius="2" Background="#33FFFFFF" VerticalAlignment="Center"/>
+                            <Border x:Name="SpotifyFill" Height="4" CornerRadius="2" Background="#1DB954"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center" Width="0"/>
+                        </Grid>
+                        <DockPanel Margin="0,2,0,0">
+                            <TextBlock x:Name="SpotifyLength" DockPanel.Dock="Right" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                            <TextBlock x:Name="SpotifyElapsed" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                            <Button Style="{StaticResource IconButton}" FontSize="16" Content="&#xE892;"
+                                    ToolTip="Anterior" Click="OnSpotifyPrevious"/>
+                            <Button x:Name="SpotifyPlay" Style="{StaticResource IconButton}" FontSize="20" Margin="12,0"
+                                    Content="&#xE768;" Click="OnSpotifyPlayPause"/>
+                            <Button Style="{StaticResource IconButton}" FontSize="16" Content="&#xE893;"
+                                    ToolTip="Siguiente" Click="OnSpotifyNext"/>
+                        </StackPanel>
+                        <Button Style="{StaticResource LinkButton}" Content="Ver letra" HorizontalAlignment="Center"
+                                Margin="0,4,0,0" Click="OnLyricsClick"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Most used apps -->
+                <StackPanel x:Name="AppsPanel" Visibility="Collapsed">
+                    <TextBlock x:Name="AppsEmpty" Style="{StaticResource SubtleText}" Margin="6,2,6,6" TextWrapping="Wrap"
+                               Text="Aún no hay historial: se irá llenando a medida que uses apps."/>
+                    <ItemsControl x:Name="AppList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource RowButton}" Click="OnAppClick" ToolTip="{Binding Tip}"
+                                        PreviewMouseUp="OnAppMouseUp">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0">
+                                            <Button Style="{StaticResource RowAction}" Content="{Binding PinGlyph}"
+                                                    ToolTip="{Binding PinTip}" Click="OnPinAppClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xED1A;"
+                                                    ToolTip="Ocultar siempre" Click="OnHideAppClick"/>
+                                            <Button Style="{StaticResource RowAction}" Content="&#xE711;"
+                                                    ToolTip="Quitar del historial" Click="OnRemoveAppClick"/>
+                                        </StackPanel>
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Key}" Style="{StaticResource SubtleText}"
+                                                   FontSize="10" Width="10" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <Image DockPanel.Dock="Left" Source="{Binding Item.SmallIcon}" Width="20" Height="20"
+                                               Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding When}" Style="{StaticResource SubtleText}" FontSize="10.5"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="6,6,0,2">
+                        <Button x:Name="ClearHistoryButton" Style="{StaticResource LinkButton}" Content="Borrar historial"
+                                Click="OnClearHistoryClick" Margin="0,0,14,0"/>
+                        <Button x:Name="ShowHiddenButton" Style="{StaticResource LinkButton}" Click="OnShowHiddenClick"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

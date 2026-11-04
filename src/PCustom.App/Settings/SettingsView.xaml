@@ -1,0 +1,230 @@
+<UserControl x:Class="PCustom.App.Settings.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <!-- Each block folds to its header; the switches inside get a little air. -->
+        <Style x:Key="Block" TargetType="Border">
+            <Setter Property="Background" Value="#0DFFFFFF"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="10,8,10,8"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="BlockHeader" TargetType="DockPanel">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="ToolTip" Value="Plegar o desplegar"/>
+        </Style>
+        <Style x:Key="BlockIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSubtle}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="DockPanel.Dock" Value="Left"/>
+        </Style>
+        <Style x:Key="BlockTitle" TargetType="TextBlock" BasedOn="{StaticResource ModuleHeader}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="BlockChevron" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="Text" Value="&#xE70D;"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSubtle}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+        </Style>
+        <Style x:Key="BlockBody" TargetType="StackPanel">
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource SubtleText}">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <!-- The current combination; a click records a new one. -->
+        <Style x:Key="KeyChip" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip" Background="#1AFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                CornerRadius="5" Padding="8,3">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="#2EFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource Switch}">
+            <Setter Property="Margin" Value="0,3,0,3"/>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Margin="{StaticResource FirstHeaderMargin}">
+
+        <!-- General -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="GeneralHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="GeneralChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE713;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="General"/>
+                </DockPanel>
+                <StackPanel x:Name="GeneralBody" Style="{StaticResource BlockBody}">
+                    <TextBlock Style="{StaticResource Note}" Text="Módulos del panel"/>
+                    <StackPanel x:Name="ModuleToggles"/>
+                    <Border Height="1" Background="{StaticResource Divider}" Margin="0,6"/>
+                    <CheckBox x:Name="MoveSwitch" Content="Mover el panel" Click="OnMoveClick"/>
+                    <CheckBox x:Name="AlwaysOpen" Content="Panel siempre abierto" Click="OnChanged"/>
+                    <CheckBox x:Name="Startup" Content="Iniciar con Windows" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdQuietToggle" Content="Sin avisos en pantalla completa" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Mientras juegas, ves algo o presentas, PCustom no saca avisos (salvo batería baja y gráfica caliente)."/>
+                    <Button Style="{StaticResource LinkButton}" Content="Silenciar también los avisos de WhatsApp (ajustes de Windows)"
+                            Click="OnWindowsQuietClick" HorizontalAlignment="Left" Margin="0,0,0,2"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Taskbar -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="DockHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="DockChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE7F4;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Barra de tareas"/>
+                </DockPanel>
+                <StackPanel x:Name="DockBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="DockToggle" Content="Barra de tareas propia" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Oculta la barra de Windows en todos los monitores. Al desactivarla o cerrar PCustom vuelve a aparecer."/>
+                    <CheckBox x:Name="WinKeyToggle" Content="Tecla Windows muestra la barra" Click="OnChanged"/>
+                    <CheckBox x:Name="DockPreviewsToggle" Content="Vista previa de las ventanas al pasar el ratón" Click="OnChanged"/>
+                    <CheckBox x:Name="DockVolumeToggle" Content="La rueda sobre una app cambia su volumen" Click="OnChanged"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Clock and launcher -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="DesktopHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="DesktopChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE823;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Reloj y accesos"/>
+                </DockPanel>
+                <StackPanel x:Name="DesktopBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="LauncherToggle" Content="Cuadrito de accesos" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Sesiones de Claude Code, las apps que más usas, alarmas y una nota. Arrástralo para moverlo; la rueda cambia su tamaño."/>
+                    <CheckBox x:Name="ClockToggle" Content="Reloj flotante" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Se desvanece al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad y el doble clic lo centra."/>
+                    <CheckBox x:Name="ClockAlarmToggle" Content="Próxima alarma bajo el reloj" Click="OnChanged"/>
+                    <CheckBox x:Name="ClockChronoToggle" Content="Cronómetro bajo el reloj" Click="OnChanged"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Info panel -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="InfoHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="InfoChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE9D9;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Panel de información"/>
+                </DockPanel>
+                <StackPanel x:Name="InfoBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="InfoToggle" Content="Panel flotante de información" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Como el reloj: se aparta al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad, y al dejar el ratón sobre el tiempo o el ping ves las próximas horas o el último minuto."/>
+                    <CheckBox x:Name="InfoNetToggle" Content="Velocidad de internet y ping" Click="OnChanged"/>
+                    <CheckBox x:Name="InfoWeatherToggle" Content="El tiempo" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="De Open-Meteo. La ubicación es aproximada (por la conexión), porque la de Windows está desactivada."/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Indicators -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="OsdHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="OsdChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE767;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Indicadores"/>
+                </DockPanel>
+                <StackPanel x:Name="OsdBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="OsdVolumeToggle" Content="Volumen" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdBrightnessToggle" Content="Brillo" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Sustituyen al indicador de Windows, que vuelve si desactivas los dos o cierras PCustom."/>
+                    <CheckBox x:Name="OsdLocksToggle" Content="Bloq Mayús, Bloq Num y Bloq Despl" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdMicToggle" Content="Micrófono" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Avisa al silenciarlo o activarlo, y bajo el reloj sale qué app lo está usando."/>
+                    <CheckBox x:Name="OsdCameraToggle" Content="Cámara en uso, bajo el reloj" Click="OnChanged"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Notices -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="NoticesHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="NoticesChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xEA8F;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Avisos"/>
+                </DockPanel>
+                <StackPanel x:Name="NoticesBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="OsdBatteryToggle" Content="Batería y cargador" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdDevicesToggle" Content="Bluetooth y USB" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdNetworkToggle" Content="Wi-Fi e internet" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdSongToggle" Content="Canción nueva de Spotify" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdDownloadsToggle" Content="Descarga terminada" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdDiskToggle" Content="Poco espacio en el disco" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdEyesToggle" Content="Descanso de la vista cada 20 minutos" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdHeatToggle" Content="Gráfica demasiado caliente" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Solo la gráfica NVIDIA: la temperatura del procesador no se puede leer sin permisos de administrador."/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Shortcuts -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="KeysHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="KeysChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE765;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Atajos de teclado"/>
+                </DockPanel>
+                <StackPanel x:Name="KeysBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="OsdMicHotkeyToggle" Content="Silenciar el micrófono" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="MicKeysButton" Style="{StaticResource KeyChip}" Click="OnRecordClick" Tag="mic"/>
+                        <Button x:Name="MicKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
+                                Click="OnKeysResetClick" Tag="mic" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <CheckBox x:Name="OsdTopmostToggle" Content="Dejar la ventana siempre encima" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="TopmostKeysButton" Style="{StaticResource KeyChip}" Click="OnRecordClick" Tag="topmost"/>
+                        <Button x:Name="TopmostKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
+                                Click="OnKeysResetClick" Tag="topmost" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="KeysNote" Style="{StaticResource Note}"
+                               Text="Haz clic en la combinación y pulsa la nueva (Esc cancela). Necesita Ctrl, Alt, Mayús o Win, salvo las teclas F."/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
+                HorizontalAlignment="Left" Margin="2,4,0,0"/>
+    </StackPanel>
+</UserControl>

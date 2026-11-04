@@ -1,0 +1,19 @@
+<Window x:Class="PCustom.App.Launcher.LauncherWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PCustom Launcher"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" ShowActivated="False"
+        AllowsTransparency="True" Background="Transparent">
+    <!-- The window leaves room around the square for its hover growth; the transparent margin is
+         not hit-testable, so clicks there reach the windows below. -->
+    <Border x:Name="Square" HorizontalAlignment="Center" VerticalAlignment="Center"
+            BorderBrush="#33202024" BorderThickness="1"
+            RenderTransformOrigin="0.5,0.5" Cursor="Hand"
+            ToolTipService.InitialShowDelay="1200"
+            ToolTip="Arrastra para mover · rueda: tamaño">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="SquareScale"/>
+        </Border.RenderTransform>
+    </Border>
+</Window>
