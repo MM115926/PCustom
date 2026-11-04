@@ -161,3 +161,74 @@ public class WeekScreenTimeTests
         Assert.Equal(PCustom.Core.Launcher.ScreenTime.KeptDays, s.ScreenDays.Count);
     }
 }
+
+public class MoreNoticeTests
+{
+    [Fact]
+    public void Weather_codes_read_as_symbols()
+    {
+        Assert.Equal(("☀", "Despejado"), WeatherCodes.Describe(0, true));
+        Assert.Equal("☾", WeatherCodes.Describe(0, false).Symbol);
+        Assert.Equal("Lluvia", WeatherCodes.Describe(63, true).Text);
+        Assert.Equal("Tormenta", WeatherCodes.Describe(95, true).Text);
+    }
+
+    [Fact]
+    public void Heat_warns_once_after_a_sustained_peak()
+    {
+        var h = new HeatAlert();
+        var t = DateTimeOffset.UnixEpoch;
+        Assert.False(h.Next(90, t));
+        Assert.False(h.Next(91, t.AddSeconds(20)));
+        Assert.True(h.Next(91, t.AddSeconds(31)));
+        Assert.False(h.Next(92, t.AddSeconds(90)));
+        Assert.False(h.Next(70, t.AddSeconds(100)));
+        Assert.False(h.Next(90, t.AddSeconds(110)));
+        Assert.True(h.Next(90, t.AddSeconds(150)));
+    }
+
+    [Fact]
+    public void Downloads_in_progress_are_not_finished()
+    {
+        Assert.True(Downloads.IsFinished("informe.pdf"));
+        Assert.False(Downloads.IsFinished("Unconfirmed 1234.crdownload"));
+        Assert.False(Downloads.IsFinished("video.mp4.part"));
+        Assert.False(Downloads.IsFinished("desktop.ini"));
+        Assert.False(Downloads.IsFinished("~$doc.docx"));
+    }
+
+    [Fact]
+    public void Rates_and_disk_space_read_short()
+    {
+        Assert.Equal("0 KB/s", NetFormat.Rate(100));
+        Assert.Equal("850 KB/s", NetFormat.Rate(850 * 1024));
+        Assert.Equal("1,2 MB/s", NetFormat.Rate(1.2 * 1024 * 1024));
+        Assert.Equal("12 MB/s", NetFormat.Rate(12 * 1024 * 1024));
+        Assert.True(DiskSpace.IsLow(9, 100));
+        Assert.False(DiskSpace.IsLow(11, 100));
+    }
+
+    [Fact]
+    public void Synced_lyrics_follow_the_position()
+    {
+        var lines = Lrc.Parse("[ti:x]\n[00:01.50] Uno\n[00:04.00]Dos\n[00:10.25][00:20.00] Tres");
+        Assert.Equal(4, lines.Count);
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), lines[0].At);
+        Assert.Equal(-1, Lrc.IndexAt(lines, TimeSpan.FromSeconds(1)));
+        Assert.Equal("Dos", lines[Lrc.IndexAt(lines, TimeSpan.FromSeconds(5))].Text);
+        Assert.Equal(3, Lrc.IndexAt(lines, TimeSpan.FromSeconds(25)));
+        Assert.Empty(Lrc.Parse(null));
+    }
+
+    [Fact]
+    public void Next_alarm_reads_minutes_then_time()
+    {
+        var now = new DateTimeOffset(2026, 11, 4, 18, 0, 0, TimeSpan.Zero);
+        var soon = new PCustom.Core.Alarms.AlarmItem { DueAt = now.AddMinutes(24.5) };
+        var later = new PCustom.Core.Alarms.AlarmItem { DueAt = now.AddHours(3) };
+        var off = new PCustom.Core.Alarms.AlarmItem { DueAt = now.AddMinutes(5), Enabled = false };
+        Assert.Equal("en 25 min", NextAlarm.Describe(new[] { later, soon, off }, now));
+        Assert.Equal(later.DueAt!.Value.ToLocalTime().ToString("HH:mm"), NextAlarm.Describe(new[] { later }, now));
+        Assert.Null(NextAlarm.Describe(new[] { new PCustom.Core.Alarms.AlarmItem { DueAt = now.AddHours(13) } }, now));
+    }
+}

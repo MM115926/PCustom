@@ -112,6 +112,23 @@ public partial class DockWindow : Window
 
         PCustom.App.Osd.DeviceUse.Changed += ShowDeviceUse;
         PCustom.App.Modules.Chat.ChatUnread.Changed += ShowBadges;
+        NetStats.Changed += ShowNetStats;
+        WeatherNow.Changed += ShowWeather;
+        IsVisibleChanged += (_, _) =>
+        {
+            // Measured only while a dock is on screen.
+            if (IsVisible && _settings.Dock.NetStats && !_holdingNet)
+            {
+                NetStats.Hold();
+                _holdingNet = true;
+            }
+            else if (!IsVisible && _holdingNet)
+            {
+                NetStats.Release();
+                _holdingNet = false;
+            }
+        };
+        ShowWeather();
         ShowDeviceUse();
         TaskItems.ItemsSource = _items;
         if (isPrimary)
@@ -177,6 +194,137 @@ public partial class DockWindow : Window
         return IntPtr.Zero;
     }
 
+    private bool _holdingNet;
+
+    // ---- window previews ------------------------------------------------------------------------
+
+    private readonly DispatcherTimer _previewDelay = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _previewLinger = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private DockPreview? _preview;
+    private FrameworkElement? _previewButton;
+    private bool _previewTimersWired;
+
+    private void WirePreviewTimers()
+    {
+        if (_previewTimersWired) return;
+        _previewTimersWired = true;
+        _previewDelay.Tick += (_, _) =>
+        {
+            _previewDelay.Stop();
+            ShowPreview();
+        };
+        // Gone once the pointer is off both the button and the preview for a moment.
+        _previewLinger.Tick += (_, _) =>
+        {
+            if (_preview is { Showing: true } p && (p.IsMouseOver || _previewButton?.IsMouseOver == true)) return;
+            _previewLinger.Stop();
+            HidePreview();
+        };
+    }
+
+    private void OnItemMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: DockItem item } button) return;
+        WirePreviewTimers();
+        _previewLinger.Stop();
+        _previewButton = button;
+        var previews = _settings.Dock.Previews && item.AppWindows.Count > 0;
+        // The preview shows the titles; the tooltip would sit on top of it.
+        ToolTipService.SetIsEnabled(button, !previews);
+        _previewDelay.Stop();
+        if (!previews)
+        {
+            HidePreview();
+            return;
+        }
+        // Already showing another app's windows: switch straight away.
+        if (_preview is { Showing: true }) ShowPreview();
+        else _previewDelay.Start();
+    }
+
+    private void OnItemMouseLeave(object sender, MouseEventArgs e)
+    {
+        _previewDelay.Stop();
+        if (_preview is { Showing: true }) _previewLinger.Start();
+    }
+
+    private void ShowPreview(bool linger = true)
+    {
+        if (_previewButton is not { DataContext: DockItem item } button || item.AppWindows.Count == 0 || !button.IsLoaded) return;
+        if (_preview is null)
+        {
+            _preview = new DockPreview();
+            _preview.Picked += Activate;
+        }
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var topLeft = button.PointToScreen(new Point(0, 0));
+        var anchor = new Rect(topLeft.X / scale, topLeft.Y / scale, button.ActualWidth, button.ActualHeight);
+        _preview.Present(item.AppWindows, anchor);
+        WirePreviewTimers();
+        if (linger) _previewLinger.Start();
+    }
+
+    private void HidePreview()
+    {
+        _previewDelay.Stop();
+        _previewLinger.Stop();
+        _preview?.Dismiss();
+    }
+
+    /// <summary>Follows the settings for the dock's extras (ping and speed, weather).</summary>
+    public void ApplyExtras()
+    {
+        if (IsVisible && _settings.Dock.NetStats && !_holdingNet)
+        {
+            NetStats.Hold();
+            _holdingNet = true;
+        }
+        else if (!_settings.Dock.NetStats && _holdingNet)
+        {
+            NetStats.Release();
+            _holdingNet = false;
+        }
+        ShowNetStats();
+        ShowWeather();
+    }
+
+    private static readonly Brush PingGood = MakeBrush(0x3F, 0xD0, 0x7A);
+    private static readonly Brush PingFair = MakeBrush(0xFF, 0xB9, 0x00);
+    private static readonly Brush PingBad = MakeBrush(0xE5, 0x48, 0x4D);
+
+    private static Brush MakeBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    // The ping in green, amber or red: under 60 ms good for games, over 120 ms laggy.
+    private void ShowNetStats()
+    {
+        var on = _settings.Dock.NetStats && NetStats.Speed.Length > 0;
+        NetArea.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        SpeedText.Text = NetStats.Speed;
+        PingText.Text = NetStats.PingMs is { } ms ? $"{ms} ms" : "sin respuesta";
+        PingText.Foreground = NetStats.PingMs is not { } p ? PingBad : p < 60 ? PingGood : p < 120 ? PingFair : PingBad;
+    }
+
+    private void ShowWeather()
+    {
+        var on = _settings.Dock.Weather && WeatherNow.Text.Length > 0;
+        WeatherText.Text = WeatherNow.Text;
+        WeatherText.ToolTip = WeatherNow.Detail;
+        if (on == (WeatherText.Visibility == Visibility.Visible)) return;
+        WeatherText.BeginAnimation(OpacityProperty, null);
+        WeatherText.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on)
+        {
+            WeatherText.Opacity = 0;
+            WeatherText.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
+        }
+    }
+
     private void ShowBadges()
     {
         foreach (var item in _items) item.SetBadge(UnreadFor(item));
@@ -234,6 +382,12 @@ public partial class DockWindow : Window
     {
         PCustom.App.Osd.DeviceUse.Changed -= ShowDeviceUse;
         PCustom.App.Modules.Chat.ChatUnread.Changed -= ShowBadges;
+        NetStats.Changed -= ShowNetStats;
+        WeatherNow.Changed -= ShowWeather;
+        if (_holdingNet) NetStats.Release();
+        _previewDelay.Stop();
+        _previewLinger.Stop();
+        _preview?.Close();
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();
@@ -279,7 +433,7 @@ public partial class DockWindow : Window
         HideOnOutsideClick(p, shown, monitor);
         shown = _hover.State == HoverState.Expanded;
         UpdateKeyHold();
-        var hold = _debugHold || _shellFlyoutOpen
+        var hold = _debugHold || _shellFlyoutOpen || _preview?.Showing == true
             || (shown && (_menuOpen || OverflowRow.Visibility == Visibility.Visible || PopupMenuVisible()));
         // Shown by the Windows key: no resting-pointer requirement, the cursor may be anywhere.
         var changed = _keyHold
@@ -371,6 +525,7 @@ public partial class DockWindow : Window
     private void Conceal()
     {
         CloseMenu();
+        HidePreview();
         Animate(0, HideDuration, EasingMode.EaseIn);
     }
 
@@ -491,6 +646,18 @@ public partial class DockWindow : Window
             OverflowRow.Visibility = OverflowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         }
         if (DebugFlags.Consume("dock-dump")) Dump();
+        if (DebugFlags.Consume("dock-preview"))
+        {
+            var item = _items.FirstOrDefault(i => i.AppWindows.Count > 0);
+            Log.Info($"dock debug: preview {(item is null ? "none" : "first running app")}");
+            if (item is not null && TaskItems.ItemContainerGenerator.ContainerFromItem(item) is FrameworkElement b)
+            {
+                _previewButton = b;
+                ShowPreview(linger: false);
+                Log.Info($"dock debug: preview thumbnails={_preview?.ThumbCount} size={_preview?.ActualWidth:0}x{_preview?.ActualHeight:0}");
+            }
+        }
+        if (DebugFlags.Consume("dock-preview-hide")) HidePreview();
         if (DebugFlags.Consume("dock-restart"))
         {
             Log.Info("dock debug: restart");
@@ -595,6 +762,7 @@ public partial class DockWindow : Window
 
     private void OnItemMouseUp(object sender, MouseButtonEventArgs e)
     {
+        HidePreview();
         if ((sender as FrameworkElement)?.DataContext is not DockItem item) return;
         e.Handled = true;
         switch (e.ChangedButton)

@@ -24,6 +24,9 @@ internal sealed class SongToast : Window
     /// <summary>Switched in the settings.</summary>
     public static bool Enabled { get; set; } = true;
 
+    /// <summary>"Ver letra" was clicked.</summary>
+    public event Action? LyricsRequested;
+
     private readonly DispatcherTimer _life = new() { Interval = Life };
     private readonly Image _cover = new() { Width = 56, Height = 56, Stretch = Stretch.UniformToFill };
     private readonly TextBlock _title = new()
@@ -50,6 +53,17 @@ internal sealed class SongToast : Window
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Width = 220 };
         text.Children.Add(_title);
         text.Children.Add(_artist);
+        var lyrics = new Button
+        {
+            Style = (Style)Application.Current.FindResource("LinkButton"), Content = "Ver letra",
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 0), FontSize = 11.5,
+        };
+        lyrics.Click += (_, _) =>
+        {
+            LyricsRequested?.Invoke();
+            Leave();
+        };
+        text.Children.Add(lyrics);
         var art = new Border
         {
             Width = 56, Height = 56, CornerRadius = new CornerRadius(6), Background = NoCover, ClipToBounds = true,

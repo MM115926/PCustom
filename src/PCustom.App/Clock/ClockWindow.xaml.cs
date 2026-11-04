@@ -171,6 +171,7 @@ public partial class ClockWindow : Window
             var s = text[i].ToString();
             if (_cells[i].Text != s) _cells[i].Text = s;
         }
+        ShowNextAlarm(now);
         // Wake just after the next whole second, so the seconds change on time.
         _tick.Interval = TimeSpan.FromMilliseconds(1000 - now.Millisecond + 5);
     }
@@ -194,11 +195,25 @@ public partial class ClockWindow : Window
         return new FontFamily(FallbackFont);
     }
 
+    // ---- Next alarm ----
+
+    private string? _alarmText;
+
+    private void ShowNextAlarm(DateTime now)
+    {
+        var items = PCustom.App.Alarms.AlarmService.Current?.Items;
+        var text = _settings.NextAlarm && items is not null ? PCustom.Core.Shell.NextAlarm.Describe(items, now) : null;
+        if (text == _alarmText) return;
+        _alarmText = text;
+        ShowDeviceUse();
+    }
+
     // ---- Microphone and camera in use ----
 
     private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private static readonly Brush MicBrush = Frozen(Color.FromRgb(0xFF, 0xB9, 0x00));
     private static readonly Brush CameraBrush = Frozen(Color.FromRgb(0x3F, 0xD0, 0x7A));
+    private static readonly Brush AlarmBrush = Frozen(Color.FromRgb(0xC8, 0xC8, 0xD0));
     private static readonly Duration UseFade = TimeSpan.FromMilliseconds(250);
     private bool _useShown;
 
@@ -217,7 +232,8 @@ public partial class ClockWindow : Window
 
         var mic = DeviceUse.MicrophoneShown;
         var camera = DeviceUse.CameraShown;
-        if (mic.Count == 0 && camera.Count == 0)
+        var alarm = _alarmText;
+        if (mic.Count == 0 && camera.Count == 0 && alarm is null)
         {
             if (_useShown)
             {
@@ -241,6 +257,7 @@ public partial class ClockWindow : Window
         UseItems.Children.Clear();
         Add("", MicBrush, mic);
         Add("", CameraBrush, camera);
+        if (alarm is not null) Add("", AlarmBrush, new[] { alarm });
         if (_useShown) return;
         _useShown = true;
         if (UseRow.Visibility != Visibility.Visible)

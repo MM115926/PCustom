@@ -69,6 +69,16 @@ public sealed class LauncherSettings : IFloatingSpot
     /// <summary>Minutes in front per day (yyyy-MM-dd), per app ("Kind|Target"), for the last two weeks.</summary>
     public Dictionary<string, Dictionary<string, double>> ScreenDays { get; set; } = new();
 
+    /// <summary>Where the lyrics window was left (screen DIP, top-left); null until moved.</summary>
+    public double? LyricsLeft { get; set; }
+    public double? LyricsTop { get; set; }
+
+    /// <summary>The lyrics window stays above other windows.</summary>
+    public bool LyricsOnTop { get; set; } = true;
+
+    /// <summary>The quick note, as typed.</summary>
+    public string Note { get; set; } = "";
+
     /// <summary>The week (its Monday) whose summary was last shown.</summary>
     public string? WeekSummaryShown { get; set; }
 
@@ -79,6 +89,7 @@ public sealed class LauncherSettings : IFloatingSpot
         Y = double.IsFinite(Y) ? Math.Clamp(Y, 0, 1) : 0.6;
         Size = double.IsFinite(Size) ? Math.Clamp(Size, MinSize, MaxSize) : DefaultSize;
         PinnedSessions ??= new();
+        Note ??= "";
         RecentApps ??= new();
         RecentApps.RemoveAll(a => a is null || string.IsNullOrWhiteSpace(a.Target));
         ScreenTotals = ScreenTotals is null
