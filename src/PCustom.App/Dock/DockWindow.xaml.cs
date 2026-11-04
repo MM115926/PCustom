@@ -110,8 +110,9 @@ public partial class DockWindow : Window
         _isPrimary = isPrimary;
         _appsMode = appsMode;
 
-        PCustom.App.Osd.MicWatcher.InUseChanged += ShowMicUse;
-        ShowMicUse();
+        PCustom.App.Osd.DeviceUse.Changed += ShowDeviceUse;
+        PCustom.App.Modules.Chat.ChatUnread.Changed += ShowBadges;
+        ShowDeviceUse();
         TaskItems.ItemsSource = _items;
         if (isPrimary)
         {
@@ -176,17 +177,39 @@ public partial class DockWindow : Window
         return IntPtr.Zero;
     }
 
-    private void ShowMicUse()
+    private void ShowBadges()
     {
-        var apps = PCustom.App.Osd.MicWatcher.InUse;
-        var show = PCustom.App.Osd.MicWatcher.ShowInDock && apps.Count > 0;
-        MicInUse.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        MicInUse.ToolTip = show ? "Usando el micrófono: " + string.Join(", ", apps) : null;
+        foreach (var item in _items) item.SetBadge(UnreadFor(item));
+    }
+
+    // WhatsApp by its package; Instagram (installed from Chrome, or a Chrome window on it) by its name.
+    private static int UnreadFor(DockItem item)
+    {
+        if (item.Key.Contains("WhatsAppDesktop", StringComparison.OrdinalIgnoreCase))
+            return PCustom.App.Modules.Chat.ChatUnread.Of("whatsapp");
+        if (item.Title.Contains("Instagram", StringComparison.OrdinalIgnoreCase)
+            || item.Key.Contains("instagram", StringComparison.OrdinalIgnoreCase))
+            return PCustom.App.Modules.Chat.ChatUnread.Of("instagram");
+        return 0;
+    }
+
+    private void ShowDeviceUse()
+    {
+        var onClock = PCustom.App.Osd.DeviceUse.OnClock;
+        Show(MicInUse, onClock ? Array.Empty<string>() : PCustom.App.Osd.DeviceUse.MicrophoneShown, "Usando el micrófono: ");
+        Show(CameraInUse, onClock ? Array.Empty<string>() : PCustom.App.Osd.DeviceUse.CameraShown, "Usando la cámara: ");
+
+        static void Show(TextBlock mark, IReadOnlyList<string> apps, string tip)
+        {
+            mark.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            mark.ToolTip = apps.Count > 0 ? tip + string.Join(", ", apps) : null;
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        PCustom.App.Osd.MicWatcher.InUseChanged -= ShowMicUse;
+        PCustom.App.Osd.DeviceUse.Changed -= ShowDeviceUse;
+        PCustom.App.Modules.Chat.ChatUnread.Changed -= ShowBadges;
         _timer.Stop();
         _clockTimer.Stop();
         StopAnimation();
@@ -506,6 +529,7 @@ public partial class DockWindow : Window
             icon ??= windows.FirstOrDefault()?.Icon;
             var title = windows.Count == 1 ? windows[0].Title : b.Pin is { } p ? _catalog.NameFor(p) : windows.FirstOrDefault()?.Title ?? "";
             item.Update(b, windows, icon, title ?? "");
+            item.SetBadge(UnreadFor(item));
             var at = _items.IndexOf(item);
             if (at < 0) _items.Insert(i, item);
             else if (at != i) _items.Move(at, i);

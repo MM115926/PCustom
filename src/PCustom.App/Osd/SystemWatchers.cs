@@ -1,0 +1,372 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
+using PCustom.App.Shell;
+using PCustom.Core.Shell;
+using Windows.Devices.Enumeration;
+using Windows.Devices.Enumeration.Pnp;
+using Windows.Networking.Connectivity;
+
+namespace PCustom.App.Osd;
+
+/// <summary>The pop-ups nobody asked for stay away while a game, a film or a presentation fills the screen.</summary>
+internal static class Quiet
+{
+    public static bool Enabled { get; set; } = true;
+
+    public static bool Now
+    {
+        get
+        {
+            if (!Enabled) return false;
+            Native.SHQueryUserNotificationState(out var state);
+            return FullscreenPolicy.ShouldHide(ForegroundReader.Read(), ForegroundReader.Primary().Monitor, state);
+        }
+    }
+}
+
+/// <summary>
+/// A hidden top-level window for what Windows only tells windows: global hotkeys and drives coming
+/// and going (a message-only window misses the drive broadcasts).
+/// </summary>
+internal sealed class ShellMessages : IDisposable
+{
+    private const int WM_HOTKEY = 0x0312;
+    private const int WM_DEVICECHANGE = 0x0219;
+    private const int DBT_DEVICEARRIVAL = 0x8000;
+    private const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
+    private const int DBT_DEVTYP_VOLUME = 2;
+    private const uint MOD_ALT = 0x0001;
+    private const uint MOD_SHIFT = 0x0004;
+    private const uint MOD_WIN = 0x0008;
+    private const uint MOD_NOREPEAT = 0x4000;
+    private const int MicHotkeyId = 1;
+
+    private readonly HwndSource _source;
+    private bool _hotkey;
+
+    public ShellMessages()
+    {
+        _source = new HwndSource(new HwndSourceParameters("PCustom shell messages")
+        {
+            Width = 0, Height = 0, PositionX = -32000, PositionY = -32000, WindowStyle = 0,
+            ExtendedWindowStyle = (int)Native.WS_EX_TOOLWINDOW,
+        });
+        _source.AddHook(WndProc);
+    }
+
+    /// <summary>The microphone hotkey was pressed.</summary>
+    public event Action? MicHotkey;
+
+    // Tried in order: other apps (keyboard utilities, Windows itself) often hold the first ones.
+    private static readonly (uint Modifiers, uint Key, string Name)[] MicCombos =
+    {
+        (MOD_WIN | MOD_SHIFT, 'A', "Win + Mayús + A"),
+        (MOD_WIN | MOD_ALT, 'M', "Win + Alt + M"),
+        (MOD_WIN | MOD_ALT, 'A', "Win + Alt + A"),
+    };
+
+    /// <summary>The microphone hotkey in use, for the settings; null while none could be had.</summary>
+    public static string? MicHotkeyName { get; private set; }
+
+    /// <summary>A drive was added (true) or removed, by letter.</summary>
+    public event Action<char, bool>? DriveChanged;
+
+    public void SetMicHotkey(bool on)
+    {
+        if (on == _hotkey) return;
+        if (on)
+        {
+            foreach (var (modifiers, key, name) in MicCombos)
+            {
+                if (!RegisterHotKey(_source.Handle, MicHotkeyId, modifiers | MOD_NOREPEAT, key)) continue;
+                _hotkey = true;
+                MicHotkeyName = name;
+                break;
+            }
+            Log.Info(_hotkey ? $"mic: hotkey {MicHotkeyName}" : "mic: every hotkey taken");
+        }
+        else
+        {
+            UnregisterHotKey(_source.Handle, MicHotkeyId);
+            _hotkey = false;
+            MicHotkeyName = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        SetMicHotkey(false);
+        _source.Dispose();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_HOTKEY && wParam == MicHotkeyId)
+        {
+            MicHotkey?.Invoke();
+            handled = true;
+        }
+        else if (msg == WM_DEVICECHANGE && (int)wParam is DBT_DEVICEARRIVAL or DBT_DEVICEREMOVECOMPLETE && lParam != IntPtr.Zero
+                 && Marshal.ReadInt32(lParam, 4) == DBT_DEVTYP_VOLUME)
+        {
+            // DEV_BROADCAST_VOLUME: size, device type, reserved, then the mask of drive letters.
+            var mask = Marshal.ReadInt32(lParam, 12);
+            for (var i = 0; i < 26; i++)
+            {
+                if ((mask & (1 << i)) != 0) DriveChanged?.Invoke((char)('A' + i), (int)wParam == DBT_DEVICEARRIVAL);
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+}
+
+/// <summary>The charger and the battery level, checked every few seconds.</summary>
+internal sealed class BatteryWatcher : IDisposable
+{
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly BatteryAlerts _alerts = new();
+
+    public BatteryWatcher() => _poll.Tick += (_, _) => Read();
+
+    /// <summary>What happened, the level and the time left on battery (null while unknown).</summary>
+    public event Action<BatteryNotice, int, string?>? Notice;
+
+    public void Start()
+    {
+        if (!Native.GetSystemPowerStatus(out var s) || s.BatteryFlag == 128 || s.BatteryFlag == 255) return;
+        _poll.Start();
+        Read();
+    }
+
+    public void Dispose() => _poll.Stop();
+
+    private void Read()
+    {
+        if (!Native.GetSystemPowerStatus(out var s) || s.BatteryLifePercent > 100) return;
+        var notice = _alerts.Next(s.ACLineStatus == 1, (s.BatteryFlag & 8) != 0, s.BatteryLifePercent);
+        if (notice == BatteryNotice.None) return;
+        Log.Info($"battery: {notice} at {s.BatteryLifePercent} %");
+        Notice?.Invoke(notice, s.BatteryLifePercent, BatteryAlerts.TimeLeft(s.BatteryLifeTime));
+    }
+}
+
+/// <summary>The network in use and whether it reaches the internet, from Windows' own connectivity checks.</summary>
+internal sealed class NetworkWatcher : IDisposable
+{
+    private readonly Dispatcher _ui;
+    // Switching networks raises a burst of changes, some half-way: the state is read once it settles.
+    private readonly DispatcherTimer _settle = new() { Interval = TimeSpan.FromSeconds(3) };
+    private NetworkState? _state;
+
+    public NetworkWatcher(Dispatcher ui)
+    {
+        _ui = ui;
+        _settle.Tick += (_, _) =>
+        {
+            _settle.Stop();
+            Read();
+        };
+    }
+
+    public event Action<string, string?, bool>? Notice;
+
+    public void Start()
+    {
+        _state = ReadState();
+        NetworkInformation.NetworkStatusChanged += OnChanged;
+    }
+
+    public void Dispose()
+    {
+        NetworkInformation.NetworkStatusChanged -= OnChanged;
+        _settle.Stop();
+    }
+
+    private void OnChanged(object sender) => _ui.BeginInvoke(() =>
+    {
+        _settle.Stop();
+        _settle.Start();
+    });
+
+    private void Read()
+    {
+        var now = ReadState();
+        if (now is null) return;
+        var notice = NetworkNotices.Describe(_state, now);
+        _state = now;
+        if (notice is not { } n) return;
+        Log.Info($"network: {n.Title}");
+        Notice?.Invoke(n.Title, n.Detail, n.Bad);
+    }
+
+    private static NetworkState? ReadState()
+    {
+        try
+        {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile is null) return new NetworkState(false, false, false, null);
+            var level = profile.GetNetworkConnectivityLevel();
+            var wifi = profile.IsWlanConnectionProfile;
+            var name = wifi ? profile.WlanConnectionProfileDetails?.GetConnectedSsid() : profile.ProfileName;
+            return new NetworkState(level != NetworkConnectivityLevel.None,
+                level == NetworkConnectivityLevel.InternetAccess, wifi, string.IsNullOrWhiteSpace(name) ? null : name);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            Log.Error("network: state", ex);
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// Bluetooth devices connecting and disconnecting (with their battery when they report it) and
+/// drives plugged in or out.
+/// </summary>
+internal sealed class DeviceNotices : IDisposable
+{
+    private const string Classic = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}";
+    private const string LowEnergy = "{bb7bb05e-5972-42b5-94fc-76eaa7084d49}";
+    private const string Connected = "System.Devices.Aep.IsConnected";
+    private const string Container = "System.Devices.Aep.ContainerId";
+    private const string BatteryLevel = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
+    // A device seen over both Bluetooth kinds connects twice: the second within this time is the same.
+    private static readonly TimeSpan Echo = TimeSpan.FromSeconds(4);
+
+    private readonly Dispatcher _ui;
+    private readonly Dictionary<string, (string Name, bool Connected, Guid? Container)> _devices = new();
+    private readonly Dictionary<string, DateTime> _lastShown = new(StringComparer.CurrentCultureIgnoreCase);
+    private DeviceWatcher? _watcher;
+    private bool _ready;
+
+    public DeviceNotices(Dispatcher ui) => _ui = ui;
+
+    /// <summary>Glyph, title, detail and battery percent (null when unknown).</summary>
+    public event Action<string, string, string?, int?>? Notice;
+
+    public void Start()
+    {
+        try
+        {
+            _watcher = DeviceInformation.CreateWatcher(
+                $"System.Devices.Aep.ProtocolId:=\"{Classic}\" OR System.Devices.Aep.ProtocolId:=\"{LowEnergy}\"",
+                new[] { Connected, Container }, DeviceInformationKind.AssociationEndpoint);
+            _watcher.Added += (_, d) => _ui.BeginInvoke(() => Added(d));
+            _watcher.Updated += (_, u) => _ui.BeginInvoke(() => Updated(u));
+            _watcher.Removed += (_, u) => _ui.BeginInvoke(() => _devices.Remove(u.Id));
+            _watcher.EnumerationCompleted += (_, _) => _ui.BeginInvoke(() => _ready = true);
+            _watcher.Start();
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or UnauthorizedAccessException)
+        {
+            Log.Error("devices: bluetooth watcher", ex);
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (_watcher?.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted) _watcher.Stop();
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        _watcher = null;
+    }
+
+    public void DriveChanged(char letter, bool added)
+    {
+        var root = $"{letter}:\\";
+        if (!added)
+        {
+            Show("", "USB desconectado", $"Unidad {letter}:", null);
+            return;
+        }
+        string? label = null;
+        try
+        {
+            var drive = new DriveInfo(root);
+            if (drive.IsReady) label = drive.VolumeLabel;
+        }
+        catch (IOException)
+        {
+        }
+        Show("", "USB conectado", string.IsNullOrWhiteSpace(label) ? $"Unidad {letter}:" : $"{label} ({letter}:)", null);
+    }
+
+    private void Added(DeviceInformation d)
+    {
+        var connected = d.Properties.TryGetValue(Connected, out var c) && c is true;
+        var container = d.Properties.TryGetValue(Container, out var g) && g is Guid id ? id : (Guid?)null;
+        _devices[d.Id] = (d.Name, connected, container);
+        // Found while listing what is there already: no news.
+        if (_ready && connected) _ = Connect(d.Name, container);
+    }
+
+    private void Updated(DeviceInformationUpdate u)
+    {
+        if (!_devices.TryGetValue(u.Id, out var known)) return;
+        if (!u.Properties.TryGetValue(Connected, out var c) || c is not bool connected || connected == known.Connected) return;
+        _devices[u.Id] = (known.Name, connected, known.Container);
+        if (!_ready || string.IsNullOrWhiteSpace(known.Name)) return;
+        if (connected) _ = Connect(known.Name, known.Container);
+        else if (!Recently("-" + known.Name)) Show("", known.Name, "Desconectado", null);
+    }
+
+    // The battery level shows up a moment after the connection.
+    private async Task Connect(string name, Guid? container)
+    {
+        if (string.IsNullOrWhiteSpace(name) || Recently(name)) return;
+        _lastShown.Remove("-" + name);
+        int? battery = null;
+        if (container is { } id)
+        {
+            await Task.Delay(1500);
+            battery = await Battery(id);
+        }
+        Show("", name, "Conectado", battery);
+    }
+
+    private static async Task<int?> Battery(Guid container)
+    {
+        try
+        {
+            var found = await PnpObject.FindAllAsync(PnpObjectType.Device, new[] { BatteryLevel },
+                $"System.Devices.ContainerId:=\"{{{container}}}\"");
+            foreach (var o in found)
+            {
+                if (o.Properties.TryGetValue(BatteryLevel, out var v) && v is byte level) return level;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException)
+        {
+            Log.Error("devices: battery", ex);
+        }
+        return null;
+    }
+
+    private bool Recently(string name)
+    {
+        var now = DateTime.UtcNow;
+        if (_lastShown.TryGetValue(name, out var at) && now - at < Echo) return true;
+        _lastShown[name] = now;
+        return false;
+    }
+
+    private void Show(string glyph, string title, string? detail, int? battery)
+    {
+        Log.Info($"devices: {detail} {(battery is { } b ? $"battery {b} %" : "")}");
+        Notice?.Invoke(glyph, title, detail, battery);
+    }
+}

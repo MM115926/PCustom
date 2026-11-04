@@ -324,6 +324,12 @@
                                        TextWrapping="Wrap"/>
                         </StackPanel>
                     </DockPanel>
+                    <!-- This week, day by day, and how it compares with the last one. -->
+                    <StackPanel x:Name="WeekPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                        <UniformGrid x:Name="WeekBars" Rows="1" Columns="7" Height="52"/>
+                        <TextBlock x:Name="ScreenCompare" Style="{StaticResource SubtleText}" FontSize="10.5" Margin="0,4,0,0"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
                     <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,6,0,0">
                         <Grid>
                             <TextBlock x:Name="ScreenEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap"

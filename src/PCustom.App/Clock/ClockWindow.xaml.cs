@@ -10,6 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using PCustom.App.Diagnostics;
 using PCustom.App.Interop;
+using PCustom.App.Osd;
 using PCustom.App.Shell;
 using PCustom.Core.Settings;
 using PCustom.Core.Shell;
@@ -82,6 +83,7 @@ public partial class ClockWindow : Window
         Card.MouseLeftButtonUp += OnUp;
         Card.LostMouseCapture += (_, _) => EndPress();
         Card.MouseWheel += OnWheel;
+        DeviceUse.Changed += ShowDeviceUse;
         // SizeToContent: a new size (wheel, scale change) grows from the top-left; center it again.
         SizeChanged += (_, _) => Dispatcher.InvokeAsync(Place, DispatcherPriority.Background);
     }
@@ -102,6 +104,7 @@ public partial class ClockWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        DeviceUse.Changed -= ShowDeviceUse;
         _tick.Stop();
         _fullscreenTimer.Stop();
         _proximity.Stop();
@@ -154,6 +157,7 @@ public partial class ClockWindow : Window
             Cells.Children.Add(cell);
         }
         Card.CornerRadius = new CornerRadius(Math.Round(size * 0.35));
+        ShowDeviceUse();
         Card.Padding = new Thickness(Math.Round(size * 0.5), Math.Round(size * 0.15),
             Math.Round(size * 0.5), Math.Round(size * 0.2));
     }
@@ -190,6 +194,48 @@ public partial class ClockWindow : Window
         return new FontFamily(FallbackFont);
     }
 
+    // ---- Microphone and camera in use ----
+
+    private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    private static readonly Brush MicBrush = Frozen(Color.FromRgb(0xFF, 0xB9, 0x00));
+    private static readonly Brush CameraBrush = Frozen(Color.FromRgb(0x3F, 0xD0, 0x7A));
+
+    // A small pill under the time, as wide as it needs: an amber microphone, a green camera, each
+    // with the app using it. Its room stays when empty, so the clock keeps its place.
+    private void ShowDeviceUse()
+    {
+        var size = _settings.Size;
+        var font = Math.Max(10, Math.Round(size * 0.3));
+        UseItems.Children.Clear();
+        Add("", MicBrush, DeviceUse.MicrophoneShown);
+        Add("", CameraBrush, DeviceUse.CameraShown);
+        UseRow.Background = _fill;
+        UseRow.CornerRadius = new CornerRadius(font);
+        UseRow.Padding = new Thickness(Math.Round(font * 0.8), Math.Round(font * 0.25), Math.Round(font * 0.8), Math.Round(font * 0.3));
+        UseRow.Margin = new Thickness(0, Math.Round(size * 0.12), 0, 0);
+        UseRow.BorderBrush = Card.BorderBrush;
+        UseRow.BorderThickness = Card.BorderThickness;
+        UseRow.Visibility = UseItems.Children.Count > 0 ? Visibility.Visible : Visibility.Hidden;
+        // Something to measure while hidden, so the kept room matches the shown pill.
+        if (UseItems.Children.Count == 0) Add("", MicBrush, new[] { " " });
+
+        void Add(string glyph, Brush brush, IReadOnlyList<string> apps)
+        {
+            if (apps.Count == 0) return;
+            var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(UseItems.Children.Count > 0 ? font : 0, 0, 0, 0) };
+            item.Children.Add(new TextBlock
+            {
+                Text = glyph, FontFamily = Icons, FontSize = font, Foreground = brush, VerticalAlignment = VerticalAlignment.Center,
+            });
+            item.Children.Add(new TextBlock
+            {
+                Text = DeviceUse.Short(apps), FontSize = font, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(Math.Round(font * 0.4), 0, 0, 0), MaxWidth = size * 6, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            UseItems.Children.Add(item);
+        }
+    }
+
     // ---- Fade on approach ----
 
     private void UpdateFade()
@@ -213,7 +259,7 @@ public partial class ClockWindow : Window
         var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
             (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
-        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : DigitsOpacity, FadeDuration)
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : DigitsOpacity, FadeDuration)
         {
             EasingFunction = new CubicEase { EasingMode = faded ? EasingMode.EaseOut : EasingMode.EaseIn },
         });
@@ -329,8 +375,8 @@ public partial class ClockWindow : Window
     {
         _fill.BeginAnimation(SolidColorBrush.ColorProperty, null);
         _fill.Color = Card.IsMouseOver ? HoverFill() : IdleFill();
-        Card.BeginAnimation(OpacityProperty, null);
-        Card.Opacity = _faded ? 0 : DigitsOpacity;
+        Root.BeginAnimation(OpacityProperty, null);
+        Root.Opacity = _faded ? 0 : DigitsOpacity;
     }
 
     private void AnimateFill(Color to) =>
