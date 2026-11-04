@@ -83,6 +83,19 @@ public class LauncherTests
     }
 
     [Fact]
+    public void Song_change_skips_the_song_at_start_and_repeats_of_the_same_song()
+    {
+        var s = new SongChange();
+        Assert.False(s.IsNew("A", "X"));
+        Assert.False(s.IsNew("A", "X"));
+        Assert.False(s.IsNew(null, null));
+        Assert.False(s.IsNew("A", "X"));
+        Assert.True(s.IsNew("B", "X"));
+        Assert.True(s.IsNew("B", "Y"));
+        Assert.True(s.IsNew("A", "X"));
+    }
+
+    [Fact]
     public void Attention_drops_an_alert_left_unseen_for_half_an_hour()
     {
         var a = new ClaudeAttention();

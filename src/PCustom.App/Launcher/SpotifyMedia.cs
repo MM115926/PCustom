@@ -111,8 +111,9 @@ internal sealed class SpotifyMedia : IDisposable
             var key = $"{media.Title}|{media.Artist}|{media.AlbumTitle}";
             if (key != _coverKey)
             {
-                _coverKey = key;
                 _cover = await LoadCoverAsync(media.Thumbnail);
+                // No cover yet (it often follows the title): the next event of this song tries again.
+                _coverKey = _cover is null ? null : key;
             }
             var duration = timeline.EndTime - timeline.StartTime;
             State = new SpotifyState(
