@@ -50,7 +50,8 @@ public partial class SettingsView : UserControl
         OsdDownloadsToggle.IsChecked = settings.Osd.Downloads;
         OsdDiskToggle.IsChecked = settings.Osd.DiskSpace;
         OsdTopmostToggle.IsChecked = settings.Osd.TopmostHotkey;
-        if (PCustom.App.Osd.ShellMessages.TopmostHotkeyName is { } topmost) OsdTopmostToggle.Content = $"{topmost} deja la ventana siempre encima";
+        ShowKeys();
+        Unloaded += (_, _) => _recorder.Cancel();
         LauncherToggle.IsChecked = settings.Launcher.Enabled;
         ClockToggle.IsChecked = settings.Clock.Enabled;
         OsdVolumeToggle.IsChecked = settings.Osd.Volume;
@@ -59,7 +60,6 @@ public partial class SettingsView : UserControl
         OsdMicToggle.IsChecked = settings.Osd.Microphone;
         OsdSongToggle.IsChecked = settings.Osd.SongPopup;
         OsdMicHotkeyToggle.IsChecked = settings.Osd.MicHotkey;
-        if (PCustom.App.Osd.ShellMessages.MicHotkeyName is { } hotkey) OsdMicHotkeyToggle.Content = $"{hotkey} silencia el micrófono";
         OsdCameraToggle.IsChecked = settings.Osd.Camera;
         OsdBatteryToggle.IsChecked = settings.Osd.Battery;
         OsdDevicesToggle.IsChecked = settings.Osd.Devices;
@@ -97,6 +97,62 @@ public partial class SettingsView : UserControl
         _settings.Osd.Network = OsdNetworkToggle.IsChecked == true;
         _settings.Osd.QuietInFullscreen = OsdQuietToggle.IsChecked == true;
         _onChanged();
+        ShowKeys();
+    }
+
+    // ---- Hotkeys: shown as chips, recorded by pressing them ----
+
+    private readonly PCustom.App.Shell.HotkeyRecorder _recorder = new();
+    private string? _recording;
+
+    private void ShowKeys()
+    {
+        Chip(MicKeysButton, MicKeysReset, "mic", _settings.Osd.MicHotkey, _settings.Osd.MicHotkeyKeys,
+            PCustom.App.Osd.ShellMessages.MicHotkeyName, PCustom.App.Osd.ShellMessages.MicHotkeyTaken);
+        Chip(TopmostKeysButton, TopmostKeysReset, "topmost", _settings.Osd.TopmostHotkey, _settings.Osd.TopmostHotkeyKeys,
+            PCustom.App.Osd.ShellMessages.TopmostHotkeyName, PCustom.App.Osd.ShellMessages.TopmostHotkeyTaken);
+    }
+
+    private void Chip(Button chip, Button reset, string id, bool on, string? stored, string? active, bool taken)
+    {
+        var chosen = PCustom.Core.Shell.HotkeyCombo.Parse(stored);
+        chip.IsEnabled = on;
+        chip.Opacity = on ? 1 : 0.45;
+        reset.Visibility = chosen is null ? Visibility.Collapsed : Visibility.Visible;
+        chip.Content = _recording == id ? "Pulsa la combinación…"
+            : !on ? chosen?.Describe(PCustom.App.Shell.HotkeyRecorder.KeyName) ?? "Desactivado"
+            : taken ? $"{chosen?.Describe(PCustom.App.Shell.HotkeyRecorder.KeyName) ?? "Todas"}: ocupada por otro programa"
+            : active ?? "…";
+    }
+
+    private void OnRecordClick(object sender, RoutedEventArgs e)
+    {
+        var id = (string)((Button)sender).Tag;
+        _recording = id;
+        ShowKeys();
+        _recorder.Start(combo =>
+        {
+            _recording = null;
+            if (combo is { } c && !c.IsUsable)
+            {
+                KeysNote.Text = "Esa no vale: añade Ctrl, Alt, Mayús o Win (o usa una tecla F).";
+            }
+            else if (combo is { } ok)
+            {
+                if (id == "mic") _settings.Osd.MicHotkeyKeys = ok.Store();
+                else _settings.Osd.TopmostHotkeyKeys = ok.Store();
+                _onChanged();
+            }
+            ShowKeys();
+        });
+    }
+
+    private void OnKeysResetClick(object sender, RoutedEventArgs e)
+    {
+        if ((string)((Button)sender).Tag == "mic") _settings.Osd.MicHotkeyKeys = null;
+        else _settings.Osd.TopmostHotkeyKeys = null;
+        _onChanged();
+        ShowKeys();
     }
 
     // Move mode closes the panel (and this view with it), so the switch only ever turns it on; a

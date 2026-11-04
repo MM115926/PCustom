@@ -84,6 +84,8 @@ public partial class ClockWindow : Window
         Card.LostMouseCapture += (_, _) => EndPress();
         Card.MouseWheel += OnWheel;
         DeviceUse.Changed += ShowDeviceUse;
+        PCustom.App.Launcher.ChronoClock.Changed += ShowChrono;
+        _chronoTick.Tick += (_, _) => ShowChrono();
         // SizeToContent: a new size (wheel, scale change) grows from the top-left; center it again.
         SizeChanged += (_, _) => Dispatcher.InvokeAsync(Place, DispatcherPriority.Background);
     }
@@ -105,6 +107,8 @@ public partial class ClockWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         DeviceUse.Changed -= ShowDeviceUse;
+        PCustom.App.Launcher.ChronoClock.Changed -= ShowChrono;
+        _chronoTick.Stop();
         _tick.Stop();
         _fullscreenTimer.Stop();
         _proximity.Stop();
@@ -172,7 +176,6 @@ public partial class ClockWindow : Window
             if (_cells[i].Text != s) _cells[i].Text = s;
         }
         ShowNextAlarm(now);
-        ShowChrono();
         // Wake just after the next whole second, so the seconds change on time.
         _tick.Interval = TimeSpan.FromMilliseconds(1000 - now.Millisecond + 5);
     }
@@ -211,19 +214,46 @@ public partial class ClockWindow : Window
 
     // ---- Stopwatch ----
 
+    private readonly DispatcherTimer _chronoTick = new(DispatcherPriority.Render);
     private string? _chronoText;
     private bool _chronoRunning;
 
+    // Ticks on the stopwatch's own seconds, not the clock's: they start whenever it was started.
     private void ShowChrono()
     {
         var c = PCustom.App.Launcher.ChronoClock.Current;
-        var text = _settings.Chrono && c.Used
-            ? PCustom.Core.Shell.Chrono.Format(c.Elapsed(PCustom.App.Launcher.ChronoClock.Now), tenths: false)
-            : null;
+        var elapsed = c.Elapsed(PCustom.App.Launcher.ChronoClock.Now);
+        _chronoTick.Stop();
+        if (_settings.Chrono && c.Running)
+        {
+            _chronoTick.Interval = TimeSpan.FromMilliseconds(1000 - elapsed.Milliseconds + 5);
+            _chronoTick.Start();
+        }
+        var text = _settings.Chrono && c.Used ? PCustom.Core.Shell.Chrono.Format(elapsed, tenths: false) : null;
         if (text == _chronoText && c.Running == _chronoRunning) return;
         _chronoText = text;
         _chronoRunning = c.Running;
         ShowDeviceUse();
+    }
+
+    private static void ToggleChrono()
+    {
+        var c = PCustom.App.Launcher.ChronoClock.Current;
+        if (c.Running) c.Pause(PCustom.App.Launcher.ChronoClock.Now);
+        else c.Start(PCustom.App.Launcher.ChronoClock.Now);
+        PCustom.App.Launcher.ChronoClock.Notify();
+    }
+
+    private static void OpenSettings(string uri)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Error("clock: open settings", ex);
+        }
     }
 
     // ---- Microphone and camera in use ----
@@ -274,10 +304,10 @@ public partial class ClockWindow : Window
             return;
         }
         UseItems.Children.Clear();
-        Add("", MicBrush, mic);
-        Add("", CameraBrush, camera);
+        Add("", MicBrush, mic, () => DeviceUse.ToggleMicrophone?.Invoke(), "Ctrl + clic: silenciar o activar el micrófono");
+        Add("", CameraBrush, camera, () => OpenSettings("ms-settings:privacy-webcam"), "Ctrl + clic: permisos de la cámara");
         if (alarm is not null) Add("", AlarmBrush, new[] { alarm });
-        if (chrono is not null) Add(_chronoRunning ? "\uE768" : "\uE769", AlarmBrush, new[] { chrono });
+        if (chrono is not null) Add(_chronoRunning ? "\uE768" : "\uE769", AlarmBrush, new[] { chrono }, ToggleChrono, "Ctrl + clic: pausar o seguir");
         if (_useShown) return;
         _useShown = true;
         if (UseRow.Visibility != Visibility.Visible)
@@ -295,10 +325,23 @@ public partial class ClockWindow : Window
             Add("", MicBrush, new[] { " " });
         }
 
-        void Add(string glyph, Brush brush, IReadOnlyList<string> apps)
+        void Add(string glyph, Brush brush, IReadOnlyList<string> apps, Action? click = null, string? tip = null)
         {
             if (apps.Count == 0) return;
             var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(UseItems.Children.Count > 0 ? font : 0, 0, 0, 0) };
+            // Reachable only with Ctrl held: otherwise the clock fades and lets clicks through.
+            if (click is not null)
+            {
+                item.Background = Brushes.Transparent;
+                item.Cursor = Cursors.Hand;
+                item.ToolTip = tip;
+                item.MouseLeftButtonDown += (_, e) => e.Handled = true;
+                item.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    click();
+                };
+            }
             item.Children.Add(new TextBlock
             {
                 Text = glyph, FontFamily = Icons, FontSize = font, Foreground = brush, VerticalAlignment = VerticalAlignment.Center,

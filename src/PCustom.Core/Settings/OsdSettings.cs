@@ -11,6 +11,8 @@ public sealed class OsdSettings
     public bool Camera { get; set; } = true;
     /// <summary>A hotkey (the first free of a few) mutes or unmutes the microphone.</summary>
     public bool MicHotkey { get; set; } = true;
+    /// <summary>The microphone hotkey picked in the settings ("modifiers:key"); null for the first free default.</summary>
+    public string? MicHotkeyKeys { get; set; }
     /// <summary>Charger plugged in or out, low battery, fully charged.</summary>
     public bool Battery { get; set; } = true;
     /// <summary>Bluetooth devices and USB drives connected or disconnected.</summary>
@@ -25,6 +27,8 @@ public sealed class OsdSettings
     public bool DiskSpace { get; set; } = true;
     /// <summary>A hotkey keeps the window in front above the others.</summary>
     public bool TopmostHotkey { get; set; } = true;
+    /// <summary>The "always in front" hotkey picked in the settings; null for the first free default.</summary>
+    public string? TopmostHotkeyKeys { get; set; }
     /// <summary>The new song in the bottom-left corner.</summary>
     public bool SongPopup { get; set; } = true;
     /// <summary>The pop-ups nobody asked for stay away while something runs full screen or is presented.</summary>

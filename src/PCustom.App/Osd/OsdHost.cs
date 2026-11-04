@@ -129,6 +129,7 @@ internal sealed class OsdHost
         _devices.Start();
         _messages = new ShellMessages();
         _messages.MicHotkey += _mic.ToggleMute;
+        DeviceUse.ToggleMicrophone = _mic.ToggleMute;
         _messages.TopmostHotkey += () =>
         {
             if (AlwaysOnTop.Toggle() is { } on) _toggles.Present("Siempre encima", on);
@@ -155,8 +156,8 @@ internal sealed class OsdHost
         SongToast.Enabled = Osd.SongPopup;
         Quiet.Enabled = Osd.QuietInFullscreen;
         DeviceUse.Configure(Osd.Microphone, Osd.Camera, _settings.Clock.Enabled);
-        _messages?.SetMicHotkey(Osd.MicHotkey);
-        _messages?.SetTopmostHotkey(Osd.TopmostHotkey);
+        _messages?.SetMicHotkey(Osd.MicHotkey, HotkeyCombo.Parse(Osd.MicHotkeyKeys));
+        _messages?.SetTopmostHotkey(Osd.TopmostHotkey, HotkeyCombo.Parse(Osd.TopmostHotkeyKeys));
         if (!Osd.ReplacesSystemFlyout) NativeVolumeFlyout.Restore();
     }
 

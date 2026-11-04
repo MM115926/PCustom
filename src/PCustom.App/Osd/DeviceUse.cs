@@ -25,6 +25,9 @@ internal static class DeviceUse
     /// <summary>Raised on the UI thread when what shows changes.</summary>
     public static event Action? Changed;
 
+    /// <summary>Mutes or unmutes the default microphone (set by the indicators; a Ctrl + click on the clock's pill).</summary>
+    public static Action? ToggleMicrophone { get; set; }
+
     public static IReadOnlyList<string> MicrophoneShown => ShowMicrophone ? Microphone : Array.Empty<string>();
     public static IReadOnlyList<string> CameraShown => ShowCamera ? Camera : Array.Empty<string>();
 
