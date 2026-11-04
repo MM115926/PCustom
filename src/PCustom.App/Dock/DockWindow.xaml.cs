@@ -199,10 +199,34 @@ public partial class DockWindow : Window
         Show(MicInUse, onClock ? Array.Empty<string>() : PCustom.App.Osd.DeviceUse.MicrophoneShown, "Usando el micrófono: ");
         Show(CameraInUse, onClock ? Array.Empty<string>() : PCustom.App.Osd.DeviceUse.CameraShown, "Usando la cámara: ");
 
+        // Fades in and out; the tooltip keeps the last apps while it fades away.
         static void Show(TextBlock mark, IReadOnlyList<string> apps, string tip)
         {
-            mark.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            mark.ToolTip = apps.Count > 0 ? tip + string.Join(", ", apps) : null;
+            var fade = TimeSpan.FromMilliseconds(250);
+            if (apps.Count > 0)
+            {
+                mark.ToolTip = tip + string.Join(", ", apps);
+                if (mark.Visibility == Visibility.Visible && mark.Tag is not "leaving") return;
+                mark.Tag = null;
+                if (mark.Visibility != Visibility.Visible)
+                {
+                    mark.BeginAnimation(OpacityProperty, null);
+                    mark.Opacity = 0;
+                    mark.Visibility = Visibility.Visible;
+                }
+                mark.BeginAnimation(OpacityProperty, new DoubleAnimation(1, fade));
+                return;
+            }
+            if (mark.Visibility != Visibility.Visible || mark.Tag is "leaving") return;
+            mark.Tag = "leaving";
+            var out_ = new DoubleAnimation(0, fade);
+            out_.Completed += (_, _) =>
+            {
+                if (mark.Tag is not "leaving") return;
+                mark.Tag = null;
+                mark.Visibility = Visibility.Collapsed;
+            };
+            mark.BeginAnimation(OpacityProperty, out_);
         }
     }
 
