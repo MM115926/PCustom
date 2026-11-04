@@ -5,7 +5,8 @@ public sealed record ClaudeWaiting(ClaudeRunning Session, DateTimeOffset Since);
 /// <summary>
 /// Sessions that need the user: a session that was working (<see cref="ClaudeRunning.IsBusy"/>) and
 /// stopped (finished its turn, or waits for an answer or a permission). It stays listed until the
-/// session works again, its process ends, or the user dismisses it.
+/// session works again, its process ends, the user dismisses it, or <see cref="MaxAge"/> passes
+/// (an alert that old is news nobody acted on, not something to surface again later).
 /// </summary>
 /// <remarks>
 /// Tracked per process, not per session id: resuming one session in two terminals gives two
@@ -13,6 +14,8 @@ public sealed record ClaudeWaiting(ClaudeRunning Session, DateTimeOffset Since);
 /// </remarks>
 public sealed class ClaudeAttention
 {
+    public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
+
     private Dictionary<int, bool>? _wasBusy;
     private readonly List<ClaudeWaiting> _waiting = new();
 
@@ -28,7 +31,8 @@ public sealed class ClaudeAttention
         var previous = _wasBusy ?? new Dictionary<int, bool>();
         _wasBusy = running.GroupBy(r => r.Pid).ToDictionary(g => g.Key, g => g.Any(r => r.IsBusy));
 
-        var removed = _waiting.RemoveAll(w => !_wasBusy.TryGetValue(w.Session.Pid, out var busy) || busy);
+        var removed = _waiting.RemoveAll(w => !_wasBusy.TryGetValue(w.Session.Pid, out var busy) || busy
+                                              || now - w.Since >= MaxAge);
         var added = 0;
         if (!firstRun)
         {
