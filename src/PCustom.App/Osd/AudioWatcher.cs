@@ -84,6 +84,71 @@ internal sealed class AudioWatcher : IMMNotificationClient, IDisposable
         if (_volume is not null) _volume.Mute = muted;
     }
 
+    /// <summary>The speakers and headphones that can play now, the default one marked.</summary>
+    public List<(string Id, string Name, bool Default)> Outputs()
+    {
+        var list = new List<(string, string, bool)>();
+        if (_enumerator is null) return list;
+        try
+        {
+            var current = _device?.ID;
+            foreach (var d in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                using (d) list.Add((d.ID, d.FriendlyName, d.ID == current));
+            }
+        }
+        catch (COMException ex)
+        {
+            Log.Error("audio: outputs", ex);
+        }
+        return list.OrderBy(o => o.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Makes <paramref name="id"/> the output for everything (apps, calls); the watcher then follows it.</summary>
+    public static void SetOutput(string id)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)new PolicyConfigClient();
+            try
+            {
+                foreach (var role in new[] { Role.Console, Role.Multimedia, Role.Communications })
+                    Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(id, role));
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(policy);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Error("audio: set output", ex);
+        }
+    }
+
+    // Windows' own sound settings choose the default device through this undocumented interface (the
+    // one EarTrumpet and SoundSwitch use); only its slot order matters, the other methods are unused.
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    private class PolicyConfigClient
+    {
+    }
+
+    [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat();
+        [PreserveSig] int GetDeviceFormat();
+        [PreserveSig] int ResetDeviceFormat();
+        [PreserveSig] int SetDeviceFormat();
+        [PreserveSig] int GetProcessingPeriod();
+        [PreserveSig] int SetProcessingPeriod();
+        [PreserveSig] int GetShareMode();
+        [PreserveSig] int SetShareMode();
+        [PreserveSig] int GetPropertyValue();
+        [PreserveSig] int SetPropertyValue();
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, Role role);
+    }
+
     /// <summary>The programs with an audio session on the device, by name, system sounds last.</summary>
     public List<AppAudio> Apps() => ReadApps(_device);
 

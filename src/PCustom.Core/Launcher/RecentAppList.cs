@@ -92,7 +92,87 @@ public static class ScreenTime
         }
         if (!string.IsNullOrWhiteSpace(app.Name)) total.Name = app.Name;
         total.Minutes += span.TotalMinutes;
+
+        var today = DayKey(now);
+        if (!settings.ScreenDays.TryGetValue(today, out var day))
+        {
+            settings.ScreenDays[today] = day = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var oldest = DayKey(now.AddDays(-KeptDays + 1));
+            foreach (var old in settings.ScreenDays.Keys.Where(d => string.CompareOrdinal(d, oldest) < 0).ToList())
+                settings.ScreenDays.Remove(old);
+        }
+        day[key] = day.GetValueOrDefault(key) + span.TotalMinutes;
     }
+
+    /// <summary>Days kept in <see cref="LauncherSettings.ScreenDays"/>: this week and the one before.</summary>
+    public const int KeptDays = 14;
+
+    /// <summary>The Monday starting the week of <paramref name="t"/>.</summary>
+    public static DateTime MondayOf(DateTimeOffset t) => t.Date.AddDays(-(((int)t.DayOfWeek + 6) % 7));
+
+    /// <summary>Minutes in front on each day of the week starting on <paramref name="monday"/>, Monday first.</summary>
+    public static double[] DayTotals(LauncherSettings settings, DateTime monday) =>
+        Enumerable.Range(0, 7)
+            .Select(i => settings.ScreenDays.TryGetValue(DayKey(monday.AddDays(i)), out var d) ? d.Values.Sum() : 0)
+            .ToArray();
+
+    /// <summary>Every app's minutes in the week starting on <paramref name="monday"/>, most first.</summary>
+    public static List<(string Name, double Minutes)> WeekApps(LauncherSettings settings, DateTime monday)
+    {
+        var sums = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < 7; i++)
+        {
+            if (!settings.ScreenDays.TryGetValue(DayKey(monday.AddDays(i)), out var d)) continue;
+            foreach (var (key, minutes) in d) sums[key] = sums.GetValueOrDefault(key) + minutes;
+        }
+        return sums.Where(kv => kv.Value > 0)
+            .Select(kv => (Name: settings.ScreenTotals.TryGetValue(kv.Key, out var t) && t.Name.Length > 0 ? t.Name : NameOf(kv.Key), kv.Value))
+            .OrderByDescending(x => x.Value)
+            .Select(x => (x.Name, x.Value))
+            .ToList();
+    }
+
+    /// <summary>
+    /// How this week compares with the last one so far: "+15 % que la semana pasada" against the
+    /// same days of last week; null without last week's record.
+    /// </summary>
+    public static string? Compare(LauncherSettings settings, DateTimeOffset now)
+    {
+        var monday = MondayOf(now);
+        var days = (now.Date - monday).Days + 1;
+        var before = DayTotals(settings, monday.AddDays(-7)).Take(days).Sum();
+        if (before < 1) return null;
+        var current = DayTotals(settings, monday).Take(days).Sum();
+        var change = (int)Math.Round((current - before) / before * 100);
+        return change == 0 ? "Igual que la semana pasada"
+            : $"{(change > 0 ? "+" : "−")}{Math.Abs(change)} % que la semana pasada";
+    }
+
+    /// <summary>
+    /// The summary of the week that just ended, once per week (marks it shown): its total and the
+    /// three apps used most. Null when it was shown already or nothing was counted.
+    /// </summary>
+    public static (string Title, string Detail)? TakeWeekSummary(LauncherSettings settings, DateTimeOffset now)
+    {
+        var monday = MondayOf(now);
+        var thisWeek = DayKey(monday);
+        if (settings.WeekSummaryShown == thisWeek) return null;
+        var apps = WeekApps(settings, monday.AddDays(-7));
+        var total = apps.Sum(a => a.Minutes);
+        if (total < 1) return null;
+        settings.WeekSummaryShown = thisWeek;
+        var top = string.Join(" · ", apps.Take(3).Select(a => $"{a.Name} {AppUsage.FormatMinutes(a.Minutes)}"));
+        return ($"La semana pasada: {AppUsage.FormatMinutes(total)}", top);
+    }
+
+    private static string NameOf(string key)
+    {
+        var target = key[(key.IndexOf('|') + 1)..];
+        return Path.GetFileNameWithoutExtension(target);
+    }
+
+    private static string DayKey(DateTimeOffset t) => t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string DayKey(DateTime t) => t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Every app's all-time minutes, most first.</summary>
     public static List<(string Name, double Minutes)> AllTime(LauncherSettings settings) =>

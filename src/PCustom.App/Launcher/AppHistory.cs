@@ -67,6 +67,11 @@ internal sealed class AppHistory : IDisposable
         _timer.Start();
     }
 
+    /// <summary>The week that just ended, once, the first time someone is at the PC in the new one.</summary>
+    public static event Action<string, string>? WeekSummary;
+
+    private DateTime _lastSummaryCheck = DateTime.MinValue;
+
     /// <summary>Raised when the list changed (the open menu re-renders).</summary>
     public event Action? Changed;
 
@@ -120,6 +125,15 @@ internal sealed class AppHistory : IDisposable
                 var gap = utc - _lastOpenScan;
                 _lastOpenScan = utc;
                 if (present && gap <= MaxOpenGap) AccrueOpen(gap, now);
+            }
+            if (present && utc - _lastSummaryCheck > TimeSpan.FromMinutes(1))
+            {
+                _lastSummaryCheck = utc;
+                if (ScreenTime.TakeWeekSummary(_settings, now) is { } summary)
+                {
+                    MarkDirty();
+                    WeekSummary?.Invoke(summary.Title, summary.Detail);
+                }
             }
             if (_current is not { } a) return;
             if (RecentAppList.Touch(_settings.RecentApps, a.Kind, a.Target, a.Name, now, out var app)) MarkDirty();

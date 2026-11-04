@@ -103,6 +103,7 @@ public sealed class ChatModule : IWidgetModule
             {
                 // Forget what was seen, so re-granting access does not pulse for old toasts.
                 _tracker.Reset();
+                ChatUnread.Set(Id, 0);
                 _view.ShowAccessError();
                 if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
                 return;
@@ -130,6 +131,7 @@ public sealed class ChatModule : IWidgetModule
 
     private List<ChatGroupVm> BuildViewModels()
     {
+        ChatUnread.Set(Id, _tracker.Messages.Count);
         var now = DateTimeOffset.Now;
         return ChatTracker.Group(_tracker.Messages).Select(g => new ChatGroupVm(
             g.Title,
@@ -235,5 +237,23 @@ public sealed class ChatModule : IWidgetModule
         var brush = new SolidColorBrush(c);
         brush.Freeze();
         return brush;
+    }
+}
+
+/// <summary>Messages waiting per chat app ("whatsapp", "instagram"), for the dock's badges.</summary>
+internal static class ChatUnread
+{
+    private static readonly Dictionary<string, int> Counts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Raised on the UI thread when a count changes.</summary>
+    public static event Action? Changed;
+
+    public static int Of(string id) => Counts.GetValueOrDefault(id);
+
+    public static void Set(string id, int count)
+    {
+        if (Of(id) == count) return;
+        Counts[id] = count;
+        Changed?.Invoke();
     }
 }

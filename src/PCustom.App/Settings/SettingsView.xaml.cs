@@ -42,6 +42,13 @@ public partial class SettingsView : UserControl
         OsdLocksToggle.IsChecked = settings.Osd.LockKeys;
         OsdMicToggle.IsChecked = settings.Osd.Microphone;
         OsdSongToggle.IsChecked = settings.Osd.SongPopup;
+        OsdMicHotkeyToggle.IsChecked = settings.Osd.MicHotkey;
+        if (PCustom.App.Osd.ShellMessages.MicHotkeyName is { } hotkey) OsdMicHotkeyToggle.Content = $"{hotkey} silencia el micrófono";
+        OsdCameraToggle.IsChecked = settings.Osd.Camera;
+        OsdBatteryToggle.IsChecked = settings.Osd.Battery;
+        OsdDevicesToggle.IsChecked = settings.Osd.Devices;
+        OsdNetworkToggle.IsChecked = settings.Osd.Network;
+        OsdQuietToggle.IsChecked = settings.Osd.QuietInFullscreen;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
@@ -58,6 +65,12 @@ public partial class SettingsView : UserControl
         _settings.Osd.LockKeys = OsdLocksToggle.IsChecked == true;
         _settings.Osd.Microphone = OsdMicToggle.IsChecked == true;
         _settings.Osd.SongPopup = OsdSongToggle.IsChecked == true;
+        _settings.Osd.MicHotkey = OsdMicHotkeyToggle.IsChecked == true;
+        _settings.Osd.Camera = OsdCameraToggle.IsChecked == true;
+        _settings.Osd.Battery = OsdBatteryToggle.IsChecked == true;
+        _settings.Osd.Devices = OsdDevicesToggle.IsChecked == true;
+        _settings.Osd.Network = OsdNetworkToggle.IsChecked == true;
+        _settings.Osd.QuietInFullscreen = OsdQuietToggle.IsChecked == true;
         _onChanged();
     }
 
@@ -66,6 +79,20 @@ public partial class SettingsView : UserControl
     private void OnMoveClick(object sender, RoutedEventArgs e)
     {
         if (MoveSwitch.IsChecked == true) _onMove();
+    }
+
+    // Windows' own toasts (WhatsApp's among them) can only be held back by Windows: its automatic
+    // "do not disturb" while gaming, in full screen or duplicating the screen lives on this page.
+    private void OnWindowsQuietClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            PCustom.App.Diagnostics.Log.Error("settings: notifications page", ex);
+        }
     }
 
     private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).RequestExit("settings menu");

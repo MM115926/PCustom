@@ -32,6 +32,8 @@ internal sealed class VolumeOsd : OsdWindow
     private readonly List<(AppAudio App, Slider Slider, TextBlock Percent, TextBlock Speaker)> _rows = new();
     private readonly DispatcherTimer _appsClock = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _updating;
+    private string _outputsKey = "";
+    private const string Tick = "";
 
     public VolumeOsd(AudioWatcher audio) : base(TimeSpan.FromSeconds(2.5))
     {
@@ -50,7 +52,7 @@ internal sealed class VolumeOsd : OsdWindow
             _audio.SetMuted(!_audio.Muted);
             ShowMaster();
         });
-        var more = IconButton(_chevron, "Volumen de cada aplicación", ToggleApps);
+        var more = IconButton(_chevron, "Salida y volumen de cada aplicación", ToggleApps);
         _chevron.Text = ChevronUp;
 
         var row = new DockPanel { LastChildFill = true };
@@ -144,6 +146,8 @@ internal sealed class VolumeOsd : OsdWindow
     {
         _apps.Children.Clear();
         _rows.Clear();
+        BuildOutputs();
+        _apps.Children.Add(Header("Aplicaciones"));
         var apps = _audio.Apps();
         if (apps.Count == 0)
         {
@@ -157,10 +161,61 @@ internal sealed class VolumeOsd : OsdWindow
         foreach (var app in apps) _apps.Children.Add(AppRow(app));
     }
 
+    // Where the sound goes: each speaker or headphones that can play, the one in use ticked.
+    private void BuildOutputs()
+    {
+        var outputs = _audio.Outputs();
+        _outputsKey = OutputsKey(outputs);
+        if (outputs.Count == 0) return;
+        _apps.Children.Add(Header("Salida"));
+        foreach (var (id, name, current) in outputs)
+        {
+            var tick = Glyph(12);
+            tick.Text = current ? Tick : "";
+            tick.Width = 16;
+            tick.Foreground = (Brush)Application.Current.FindResource("Accent");
+            var label = new TextBlock
+            {
+                Text = name, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0), FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            var line = new DockPanel();
+            DockPanel.SetDock(tick, System.Windows.Controls.Dock.Left);
+            line.Children.Add(tick);
+            line.Children.Add(label);
+            var b = new Button
+            {
+                Style = (Style)Application.Current.FindResource("RowButton"), Content = line, Height = 28, ToolTip = name,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(7, 0, 6, 0),
+            };
+            b.Click += (_, _) =>
+            {
+                if (!current) AudioWatcher.SetOutput(id);
+                RestartLife();
+            };
+            _apps.Children.Add(b);
+        }
+    }
+
+    private static string OutputsKey(List<(string Id, string Name, bool Default)> outputs) =>
+        string.Join("|", outputs.Select(o => o.Default ? "*" + o.Id : o.Id));
+
+    private static TextBlock Header(string text) => new()
+    {
+        Text = text, FontSize = 11, Margin = new Thickness(4, 4, 0, 2),
+        Foreground = (Brush)Application.Current.FindResource("TextSubtle"),
+    };
+
     // New apps that start playing appear, the others keep their sliders (one may be under the pointer).
     private void RefreshApps()
     {
         var apps = _audio.Apps();
+        if (OutputsKey(_audio.Outputs()) != _outputsKey)
+        {
+            if (Mouse.Captured is Thumb) return;
+            BuildApps();
+            return;
+        }
         if (!apps.Select(a => a.Id.Key).SequenceEqual(_rows.Select(r => r.App.Id.Key), StringComparer.OrdinalIgnoreCase))
         {
             if (Mouse.Captured is Thumb) return;

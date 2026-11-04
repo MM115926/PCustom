@@ -6,7 +6,10 @@ using PCustom.Core.Shell;
 
 namespace PCustom.App.Osd;
 
-/// <summary>The bottom-centre indicators (volume, brightness, lock keys, microphone), each switched in the settings.</summary>
+/// <summary>
+/// The bottom-centre indicators (volume, brightness, lock keys, microphone) and notices (battery,
+/// network, devices), each switched in the settings.
+/// </summary>
 internal sealed class OsdHost
 {
     private readonly AppSettings _settings;
@@ -16,7 +19,13 @@ internal sealed class OsdHost
     private readonly BrightnessOsd _brightnessOsd;
     private readonly MicWatcher _mic;
     private readonly ToggleOsd _toggles = new();
+    private readonly InfoOsd _info = new();
     private readonly LockKeyHook _hook;
+    private readonly CameraWatcher _camera = new();
+    private readonly BatteryWatcher _battery = new();
+    private readonly NetworkWatcher _network;
+    private readonly DeviceNotices _devices;
+    private ShellMessages? _messages;
 
     public OsdHost(Dispatcher ui, AppSettings settings)
     {
@@ -44,6 +53,39 @@ internal sealed class OsdHost
             Log.Info($"mic: {(muted ? "muted" : "on")}");
             if (Osd.Microphone) _toggles.Present("Micrófono", !muted);
         };
+        _battery.Notice += (notice, percent, left) =>
+        {
+            if (!Osd.Battery || (notice != BatteryNotice.Low && Quiet.Now)) return;
+            switch (notice)
+            {
+                case BatteryNotice.PluggedIn:
+                    _info.Present("", "Cargando", $"{percent} %", percent);
+                    break;
+                case BatteryNotice.Unplugged:
+                    _info.Present("", "Con batería", left is null ? $"{percent} %" : $"{percent} % · quedan {left}", percent);
+                    break;
+                case BatteryNotice.Low:
+                    _info.Present("", "Batería baja", left is null ? $"{percent} %" : $"{percent} % · quedan {left}", percent, warn: true);
+                    break;
+                case BatteryNotice.Full:
+                    _info.Present("", percent >= 100 ? "Batería cargada" : "Carga completada", $"{percent} % · puedes desenchufar", percent);
+                    break;
+            }
+        };
+        _network = new NetworkWatcher(ui);
+        _network.Notice += (title, detail, bad) =>
+        {
+            if (!Osd.Network || Quiet.Now) return;
+            var glyph = bad ? "" : title.Contains("Ethernet") ? "" : "";
+            _info.Present(glyph, title, detail);
+        };
+        _devices = new DeviceNotices(ui);
+        _devices.Notice += (glyph, title, detail, battery) =>
+        {
+            if (!Osd.Devices || Quiet.Now) return;
+            _info.Present(glyph, title, battery is { } b ? $"{detail} · batería {b} %" : detail, battery, warn: battery <= 20);
+        };
+        AppHistory.WeekSummary += (title, detail) => Notify("", title, detail);
         _hook = new LockKeyHook(ui, (vk, on) =>
         {
             Log.Info($"lock key: {LockKeys.Name(vk)} {(on ? "on" : "off")}");
@@ -61,14 +103,32 @@ internal sealed class OsdHost
         _brightness.Start();
         _mic.Start();
         _hook.Start();
+        _camera.Start();
+        _battery.Start();
+        _network.Start();
+        _devices.Start();
+        _messages = new ShellMessages();
+        _messages.MicHotkey += _mic.ToggleMute;
+        _messages.DriveChanged += (letter, added) =>
+        {
+            if (Osd.Devices && !Quiet.Now) _devices.DriveChanged(letter, added);
+        };
         Apply();
+    }
+
+    /// <summary>A short notice in the indicators' place (the weekly summary), unless something fills the screen.</summary>
+    public void Notify(string glyph, string title, string? detail)
+    {
+        if (!Quiet.Now) _info.Present(glyph, title, detail, life: TimeSpan.FromSeconds(7));
     }
 
     /// <summary>Follows the switches in the settings.</summary>
     public void Apply()
     {
         SongToast.Enabled = Osd.SongPopup;
-        MicWatcher.ShowInDock = Osd.Microphone;
+        Quiet.Enabled = Osd.QuietInFullscreen;
+        DeviceUse.Configure(Osd.Microphone, Osd.Camera, _settings.Clock.Enabled);
+        _messages?.SetMicHotkey(Osd.MicHotkey);
         if (!Osd.ReplacesSystemFlyout) NativeVolumeFlyout.Restore();
     }
 
@@ -79,7 +139,13 @@ internal sealed class OsdHost
         _audio.Dispose();
         _brightness.Dispose();
         _mic.Dispose();
+        _camera.Dispose();
+        _battery.Dispose();
+        _network.Dispose();
+        _devices.Dispose();
+        _messages?.Dispose();
         _volume.Close();
+        _info.Close();
         _brightnessOsd.Close();
         _toggles.Close();
     }

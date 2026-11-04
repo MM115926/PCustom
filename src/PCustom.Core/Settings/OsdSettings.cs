@@ -7,8 +7,20 @@ public sealed class OsdSettings
     public bool Brightness { get; set; } = true;
     public bool LockKeys { get; set; } = true;
     public bool Microphone { get; set; } = true;
+    /// <summary>A camera mark while an app uses the webcam.</summary>
+    public bool Camera { get; set; } = true;
+    /// <summary>A hotkey (the first free of a few) mutes or unmutes the microphone.</summary>
+    public bool MicHotkey { get; set; } = true;
+    /// <summary>Charger plugged in or out, low battery, fully charged.</summary>
+    public bool Battery { get; set; } = true;
+    /// <summary>Bluetooth devices and USB drives connected or disconnected.</summary>
+    public bool Devices { get; set; } = true;
+    /// <summary>Another network joined, or the connection to the internet lost.</summary>
+    public bool Network { get; set; } = true;
     /// <summary>The new song in the bottom-left corner.</summary>
     public bool SongPopup { get; set; } = true;
+    /// <summary>The pop-ups nobody asked for stay away while something runs full screen or is presented.</summary>
+    public bool QuietInFullscreen { get; set; } = true;
 
     /// <summary>Windows' own volume flyout is only hidden while PCustom shows one in its place.</summary>
     public bool ReplacesSystemFlyout => Volume || Brightness;

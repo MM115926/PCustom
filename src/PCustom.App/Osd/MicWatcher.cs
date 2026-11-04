@@ -28,26 +28,6 @@ internal sealed class MicWatcher : IMMNotificationClient, IDisposable
     /// <summary>Raised on the UI thread when the microphone is muted or unmuted (true: muted).</summary>
     public event Action<bool>? MuteChanged;
 
-    /// <summary>The apps using the microphone, by name; empty when none.</summary>
-    public static IReadOnlyList<string> InUse { get; private set; } = Array.Empty<string>();
-
-    /// <summary>Raised on the UI thread when <see cref="InUse"/> or <see cref="ShowInDock"/> changes.</summary>
-    public static event Action? InUseChanged;
-
-    private static bool _showInDock = true;
-
-    /// <summary>The dock shows a microphone while an app records (switched in the settings).</summary>
-    public static bool ShowInDock
-    {
-        get => _showInDock;
-        set
-        {
-            if (_showInDock == value) return;
-            _showInDock = value;
-            InUseChanged?.Invoke();
-        }
-    }
-
     public void Start()
     {
         try
@@ -78,7 +58,7 @@ internal sealed class MicWatcher : IMMNotificationClient, IDisposable
         }
         _enumerator?.Dispose();
         _enumerator = null;
-        SetInUse(Array.Empty<string>());
+        DeviceUse.SetMicrophone(Array.Empty<string>());
     }
 
     private void Attach()
@@ -121,18 +101,21 @@ internal sealed class MicWatcher : IMMNotificationClient, IDisposable
         });
     }
 
-    private void ReadUse()
-    {
-        var names = AudioWatcher.ReadApps(_device).Where(a => a.Active).Select(a => a.Id.Name).ToList();
-        if (!names.SequenceEqual(InUse)) SetInUse(names);
-    }
+    private void ReadUse() =>
+        DeviceUse.SetMicrophone(AudioWatcher.ReadApps(_device).Where(a => a.Active).Select(a => a.Id.Name).ToList());
 
-    private static void SetInUse(IReadOnlyList<string> names)
+    /// <summary>Mutes or unmutes the microphone (the hotkey); Windows' notification then shows it.</summary>
+    public void ToggleMute()
     {
-        if (names.SequenceEqual(InUse)) return;
-        Log.Info($"mic: in use by {names.Count} app(s)");
-        InUse = names;
-        InUseChanged?.Invoke();
+        if (_volume is null) return;
+        try
+        {
+            _volume.Mute = !_volume.Mute;
+        }
+        catch (COMException ex)
+        {
+            Log.Error("mic: mute", ex);
+        }
     }
 
     void IMMNotificationClient.OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
