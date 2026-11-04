@@ -4,11 +4,13 @@ using PCustom.Core.Shell;
 
 namespace PCustom.App.Osd;
 
-/// <summary>The bottom-centre indicators: volume and lock keys.</summary>
+/// <summary>The bottom-centre indicators: volume, brightness and lock keys.</summary>
 internal sealed class OsdHost
 {
     private readonly AudioWatcher _audio;
     private readonly VolumeOsd _volume;
+    private readonly BrightnessWatcher _brightness;
+    private readonly BrightnessOsd _brightnessOsd;
     private readonly LockKeyOsd _locks = new();
     private readonly LockKeyHook _hook;
 
@@ -22,6 +24,14 @@ internal sealed class OsdHost
             // more a moment later in case it was not drawn yet.
             if (external) HideNativeFlyout();
             _volume.Changed(external);
+        };
+        // Windows shows brightness in the same flyout as the volume.
+        _brightness = new BrightnessWatcher(ui);
+        _brightnessOsd = new BrightnessOsd(_brightness);
+        _brightness.Changed += (level, external) =>
+        {
+            if (external) HideNativeFlyout();
+            _brightnessOsd.Changed(level, external);
         };
         _hook = new LockKeyHook(ui, (vk, on) =>
         {
@@ -47,6 +57,7 @@ internal sealed class OsdHost
     public void Start()
     {
         _audio.Start();
+        _brightness.Start();
         _hook.Start();
     }
 
@@ -55,7 +66,9 @@ internal sealed class OsdHost
         NativeVolumeFlyout.Restore();
         _hook.Dispose();
         _audio.Dispose();
+        _brightness.Dispose();
         _volume.Close();
+        _brightnessOsd.Close();
         _locks.Close();
     }
 }
