@@ -517,7 +517,12 @@ public partial class LauncherPanel : Window
     private void RenderChronoTime() => ChronoTime.Text = Chrono.Format(ChronoClock.Current.Elapsed(ChronoClock.Now));
 
     // The row says the stopwatch is going even with another category open.
-    private void ShowChronoRow() => ChronoRowText.Text = ChronoClock.Current.Running ? "Cronómetro · en marcha" : "Cronómetro";
+    // Also when paused from the clock's pill while this panel is open.
+    private void ShowChronoRow()
+    {
+        ChronoRowText.Text = ChronoClock.Current.Running ? "Cronómetro · en marcha" : "Cronómetro";
+        if (ChronoPanel.Visibility == Visibility.Visible && _shown) RenderChrono();
+    }
 
     // ---- Quick note: typed here, kept in the settings ----
 

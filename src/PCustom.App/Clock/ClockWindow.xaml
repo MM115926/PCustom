@@ -13,7 +13,7 @@
         <StackPanel x:Name="Cells" Orientation="Horizontal"/>
     </Border>
     <!-- The apps using the microphone or the camera, and the next alarm; its room is kept, so the clock does not move. -->
-    <Border x:Name="UseRow" HorizontalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False">
+    <Border x:Name="UseRow" HorizontalAlignment="Center" Visibility="Hidden">
         <StackPanel x:Name="UseItems" Orientation="Horizontal"/>
     </Border>
     </StackPanel>
