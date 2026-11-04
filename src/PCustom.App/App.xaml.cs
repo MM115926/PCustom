@@ -113,7 +113,7 @@ public partial class App : Application
         window.SettingsChanged += _info.Apply;
         _info.Apply();
 
-        ClaudeUsageReader.StartBackground();
+        if (!Edition.Lite) ClaudeUsageReader.StartBackground();
 
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
         _alarms.Start();
@@ -140,10 +140,12 @@ public partial class App : Application
     private static IWidgetModule[] CreateModules()
     {
         var toasts = new WindowsNotificationSource();
-        return new IWidgetModule[]
-        {
-            ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts), new ClaudeModule(), new PcStatsModule(),
-        };
+        return Edition.Lite
+            ? new IWidgetModule[] { ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts), new PcStatsModule() }
+            : new IWidgetModule[]
+            {
+                ChatModule.WhatsApp(toasts), ChatModule.Instagram(toasts), new ClaudeModule(), new PcStatsModule(),
+            };
     }
 
     protected override void OnExit(ExitEventArgs e)

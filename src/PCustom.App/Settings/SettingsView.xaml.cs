@@ -16,6 +16,8 @@ public partial class SettingsView : UserControl
         Action onMove)
     {
         InitializeComponent();
+        if (Edition.Lite)
+            LauncherNote.Text = "Las apps que más usas, Spotify, alarmas y una nota. Arrástralo para moverlo; la rueda cambia su tamaño.";
         _settings = settings;
         _ = new PCustom.App.Shell.Collapsible("settings.general", GeneralHeader, GeneralBody, GeneralChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.dock", DockHeader, DockBody, DockChevron, startsFolded: true);

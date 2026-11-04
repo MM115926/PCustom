@@ -12,6 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>PCustom.App</AssemblyName>
     <RootNamespace>PCustom.App</RootNamespace>
+    <DefineConstants Condition="'$(Edition)' == 'Lite'">$(DefineConstants);PCUSTOM_LITE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PCustom.Core\PCustom.Core.csproj" />
