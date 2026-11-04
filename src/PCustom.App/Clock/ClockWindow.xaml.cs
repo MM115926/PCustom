@@ -244,6 +244,12 @@ public partial class ClockWindow : Window
         PCustom.App.Launcher.ChronoClock.Notify();
     }
 
+    private static void ResetChrono()
+    {
+        PCustom.App.Launcher.ChronoClock.Current.Reset();
+        PCustom.App.Launcher.ChronoClock.Notify();
+    }
+
     private static void OpenSettings(string uri)
     {
         try
@@ -307,7 +313,9 @@ public partial class ClockWindow : Window
         Add("", MicBrush, mic, () => DeviceUse.ToggleMicrophone?.Invoke(), "Ctrl + clic: silenciar o activar el micrófono");
         Add("", CameraBrush, camera, () => OpenSettings("ms-settings:privacy-webcam"), "Ctrl + clic: permisos de la cámara");
         if (alarm is not null) Add("", AlarmBrush, new[] { alarm });
-        if (chrono is not null) Add(_chronoRunning ? "\uE768" : "\uE769", AlarmBrush, new[] { chrono }, ToggleChrono, "Ctrl + clic: pausar o seguir");
+        if (chrono is not null) Add(_chronoRunning ? "\uE768" : "\uE769", AlarmBrush, new[] { chrono }, ToggleChrono,
+            _chronoRunning ? "Ctrl + clic: pausar" : "Ctrl + clic: seguir · Ctrl + clic derecho: reiniciar",
+            _chronoRunning ? null : ResetChrono);
         if (_useShown) return;
         _useShown = true;
         if (UseRow.Visibility != Visibility.Visible)
@@ -325,7 +333,7 @@ public partial class ClockWindow : Window
             Add("", MicBrush, new[] { " " });
         }
 
-        void Add(string glyph, Brush brush, IReadOnlyList<string> apps, Action? click = null, string? tip = null)
+        void Add(string glyph, Brush brush, IReadOnlyList<string> apps, Action? click = null, string? tip = null, Action? rightClick = null)
         {
             if (apps.Count == 0) return;
             var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(UseItems.Children.Count > 0 ? font : 0, 0, 0, 0) };
@@ -341,6 +349,15 @@ public partial class ClockWindow : Window
                     e.Handled = true;
                     click();
                 };
+                if (rightClick is not null)
+                {
+                    item.MouseRightButtonDown += (_, e) => e.Handled = true;
+                    item.MouseRightButtonUp += (_, e) =>
+                    {
+                        e.Handled = true;
+                        rightClick();
+                    };
+                }
             }
             item.Children.Add(new TextBlock
             {
