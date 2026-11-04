@@ -75,7 +75,8 @@ public sealed class ClaudeModule : IWidgetModule
             LogTransitions(running);
             var hadPending = HasPending;
             var (changed, added) = _attention.Apply(running, DateTimeOffset.Now);
-            if (changed || _view.WaitingList.ItemsSource is null) Render();
+            // Also when only the "hace 3 min" texts moved on: the list itself does not change for that.
+            if (changed || _view.WaitingList.ItemsSource is null || Ages(DateTimeOffset.Now) != _renderedAges) Render();
             var level = _limit.Current?.Level;
             var (limitChanged, raised) = _limit.Apply(ClaudeUsageReader.ReadLimits(), DateTimeOffset.Now);
             if (limitChanged) _view.ShowLimit(_limit.Current, Accent, DateTimeOffset.Now);
@@ -114,9 +115,14 @@ public sealed class ClaudeModule : IWidgetModule
         if (HasPending != hadPending) PendingChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private string _renderedAges = "";
+
+    private string Ages(DateTimeOffset now) => string.Join("|", _attention.Waiting.Select(w => RelativeTime.Format(w.Since, now)));
+
     private void Render()
     {
         var now = DateTimeOffset.Now;
+        _renderedAges = Ages(now);
         _view.Render(_attention.Waiting.Select(w => new WaitingVm(
             w.Session.SessionId,
             w.Session.Pid,
