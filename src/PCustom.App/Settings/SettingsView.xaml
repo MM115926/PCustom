@@ -31,6 +31,21 @@
         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
                    Text="Se desvanece al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad y el doble clic lo centra."/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
+        <TextBlock Text="Indicadores" Style="{StaticResource ModuleHeader}" Margin="0,0,0,4"/>
+        <CheckBox x:Name="OsdVolumeToggle" Style="{StaticResource Switch}" Content="Volumen" Click="OnChanged"/>
+        <CheckBox x:Name="OsdBrightnessToggle" Style="{StaticResource Switch}" Content="Brillo"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Sustituyen al indicador de Windows, que vuelve si desactivas los dos o cierras PCustom."/>
+        <CheckBox x:Name="OsdLocksToggle" Style="{StaticResource Switch}" Content="Bloq Mayús, Bloq Num y Bloq Despl"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdMicToggle" Style="{StaticResource Switch}" Content="Micrófono"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Avisa al silenciarlo o activarlo, y la barra muestra un micrófono mientras alguna app lo usa."/>
+        <CheckBox x:Name="OsdSongToggle" Style="{StaticResource Switch}" Content="Canción nueva de Spotify"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
                 HorizontalAlignment="Left"/>
     </StackPanel>

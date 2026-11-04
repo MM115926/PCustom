@@ -4,8 +4,8 @@ using System.Windows.Media;
 
 namespace PCustom.App.Osd;
 
-/// <summary>A lock key just pressed: its name and, under it, a bar lit while the key is on.</summary>
-internal sealed class LockKeyOsd : OsdWindow
+/// <summary>Something switched on or off (a lock key, the microphone): its name and, under it, a bar lit while on.</summary>
+internal sealed class ToggleOsd : OsdWindow
 {
     private static readonly Brush Off = Frozen(0x33, 0xFF, 0xFF, 0xFF);
 
@@ -19,7 +19,7 @@ internal sealed class LockKeyOsd : OsdWindow
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    public LockKeyOsd() : base(TimeSpan.FromSeconds(1.5))
+    public ToggleOsd() : base(TimeSpan.FromSeconds(1.5))
     {
         _name.Foreground = (Brush)Application.Current.FindResource("TextPrimary");
         var body = new StackPanel();

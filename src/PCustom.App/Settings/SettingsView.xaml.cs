@@ -37,6 +37,11 @@ public partial class SettingsView : UserControl
         WinKeyToggle.IsChecked = settings.Dock.WinKeyShowsDock;
         LauncherToggle.IsChecked = settings.Launcher.Enabled;
         ClockToggle.IsChecked = settings.Clock.Enabled;
+        OsdVolumeToggle.IsChecked = settings.Osd.Volume;
+        OsdBrightnessToggle.IsChecked = settings.Osd.Brightness;
+        OsdLocksToggle.IsChecked = settings.Osd.LockKeys;
+        OsdMicToggle.IsChecked = settings.Osd.Microphone;
+        OsdSongToggle.IsChecked = settings.Osd.SongPopup;
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
@@ -48,6 +53,11 @@ public partial class SettingsView : UserControl
         _settings.Dock.WinKeyShowsDock = WinKeyToggle.IsChecked == true;
         _settings.Launcher.Enabled = LauncherToggle.IsChecked == true;
         _settings.Clock.Enabled = ClockToggle.IsChecked == true;
+        _settings.Osd.Volume = OsdVolumeToggle.IsChecked == true;
+        _settings.Osd.Brightness = OsdBrightnessToggle.IsChecked == true;
+        _settings.Osd.LockKeys = OsdLocksToggle.IsChecked == true;
+        _settings.Osd.Microphone = OsdMicToggle.IsChecked == true;
+        _settings.Osd.SongPopup = OsdSongToggle.IsChecked == true;
         _onChanged();
     }
 
