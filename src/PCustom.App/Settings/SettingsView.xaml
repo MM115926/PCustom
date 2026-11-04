@@ -108,6 +108,7 @@
                     <TextBlock Style="{StaticResource Note}"
                                Text="Se desvanece al acercar el ratón. Con Ctrl pulsado: arrástralo, la rueda cambia su tamaño, Mayús + rueda su opacidad y el doble clic lo centra."/>
                     <CheckBox x:Name="ClockAlarmToggle" Content="Próxima alarma bajo el reloj" Click="OnChanged"/>
+                    <CheckBox x:Name="ClockChronoToggle" Content="Cronómetro bajo el reloj" Click="OnChanged"/>
                 </StackPanel>
             </StackPanel>
         </Border>

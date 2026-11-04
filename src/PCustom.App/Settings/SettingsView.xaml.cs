@@ -45,6 +45,7 @@ public partial class SettingsView : UserControl
         DockNetToggle.IsChecked = settings.Dock.NetStats;
         DockWeatherToggle.IsChecked = settings.Dock.Weather;
         ClockAlarmToggle.IsChecked = settings.Clock.NextAlarm;
+        ClockChronoToggle.IsChecked = settings.Clock.Chrono;
         OsdHeatToggle.IsChecked = settings.Osd.Heat;
         OsdDownloadsToggle.IsChecked = settings.Osd.Downloads;
         OsdDiskToggle.IsChecked = settings.Osd.DiskSpace;
@@ -77,6 +78,7 @@ public partial class SettingsView : UserControl
         _settings.Dock.NetStats = DockNetToggle.IsChecked == true;
         _settings.Dock.Weather = DockWeatherToggle.IsChecked == true;
         _settings.Clock.NextAlarm = ClockAlarmToggle.IsChecked == true;
+        _settings.Clock.Chrono = ClockChronoToggle.IsChecked == true;
         _settings.Osd.Heat = OsdHeatToggle.IsChecked == true;
         _settings.Osd.Downloads = OsdDownloadsToggle.IsChecked == true;
         _settings.Osd.DiskSpace = OsdDiskToggle.IsChecked == true;
