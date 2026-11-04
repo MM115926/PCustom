@@ -44,6 +44,8 @@ internal sealed class ShellMessages : IDisposable
     private const uint MOD_WIN = 0x0008;
     private const uint MOD_NOREPEAT = 0x4000;
     private const int MicHotkeyId = 1;
+    private const int TopmostHotkeyId = 2;
+    private const uint MOD_CONTROL = 0x0002;
 
     private readonly HwndSource _source;
     private bool _hotkey;
@@ -68,6 +70,43 @@ internal sealed class ShellMessages : IDisposable
         (MOD_WIN | MOD_ALT, 'M', "Win + Alt + M"),
         (MOD_WIN | MOD_ALT, 'A', "Win + Alt + A"),
     };
+
+    private static readonly (uint Modifiers, uint Key, string Name)[] TopmostCombos =
+    {
+        (MOD_WIN | MOD_CONTROL, 'T', "Win + Ctrl + T"),
+        (MOD_WIN | MOD_ALT, 'T', "Win + Alt + T"),
+        (MOD_WIN | MOD_CONTROL | MOD_ALT, 'T', "Win + Ctrl + Alt + T"),
+    };
+
+    /// <summary>The "always in front" hotkey was pressed.</summary>
+    public event Action? TopmostHotkey;
+
+    /// <summary>The "always in front" hotkey in use; null while off or taken.</summary>
+    public static string? TopmostHotkeyName { get; private set; }
+
+    private bool _topmost;
+
+    public void SetTopmostHotkey(bool on)
+    {
+        if (on == _topmost) return;
+        if (on)
+        {
+            foreach (var (modifiers, key, name) in TopmostCombos)
+            {
+                if (!RegisterHotKey(_source.Handle, TopmostHotkeyId, modifiers | MOD_NOREPEAT, key)) continue;
+                _topmost = true;
+                TopmostHotkeyName = name;
+                break;
+            }
+            Log.Info(_topmost ? $"topmost: hotkey {TopmostHotkeyName}" : "topmost: every hotkey taken");
+        }
+        else
+        {
+            UnregisterHotKey(_source.Handle, TopmostHotkeyId);
+            _topmost = false;
+            TopmostHotkeyName = null;
+        }
+    }
 
     /// <summary>The microphone hotkey in use, for the settings; null while none could be had.</summary>
     public static string? MicHotkeyName { get; private set; }
@@ -100,6 +139,7 @@ internal sealed class ShellMessages : IDisposable
     public void Dispose()
     {
         SetMicHotkey(false);
+        SetTopmostHotkey(false);
         _source.Dispose();
     }
 
@@ -108,6 +148,11 @@ internal sealed class ShellMessages : IDisposable
         if (msg == WM_HOTKEY && wParam == MicHotkeyId)
         {
             MicHotkey?.Invoke();
+            handled = true;
+        }
+        else if (msg == WM_HOTKEY && wParam == TopmostHotkeyId)
+        {
+            TopmostHotkey?.Invoke();
             handled = true;
         }
         else if (msg == WM_DEVICECHANGE && (int)wParam is DBT_DEVICEARRIVAL or DBT_DEVICEREMOVECOMPLETE && lParam != IntPtr.Zero
@@ -368,5 +413,187 @@ internal sealed class DeviceNotices : IDisposable
     {
         Log.Info($"devices: {detail} {(battery is { } b ? $"battery {b} %" : "")}");
         Notice?.Invoke(glyph, title, detail, battery);
+    }
+}
+
+/// <summary>Keeps the window in front above all others, or lets it go back (the hotkey).</summary>
+internal static class AlwaysOnTop
+{
+    private const long WS_EX_TOPMOST = 0x00000008L;
+    private static readonly IntPtr Topmost = new(-1);
+    private static readonly IntPtr NotTopmost = new(-2);
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+
+    /// <summary>Toggles the foreground window: true when it is now on top; null for the desktop or PCustom itself.</summary>
+    public static bool? Toggle()
+    {
+        var hwnd = Native.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return null;
+        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        var cls = new System.Text.StringBuilder(64);
+        Native.GetClassName(hwnd, cls, cls.Capacity);
+        if (pid == Environment.ProcessId || cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd") return null;
+        var on = ((long)Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
+        Native.SetWindowPos(hwnd, on ? Topmost : NotTopmost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        return on;
+    }
+}
+
+/// <summary>The NVIDIA GPU's temperature, checked every few seconds; raised once when it stays too hot.</summary>
+internal sealed class HeatWatcher : IDisposable
+{
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly PCustom.App.Modules.PcStats.NvidiaGpu _gpu = new();
+    private readonly HeatAlert _alert = new();
+
+    public HeatWatcher() => _poll.Tick += (_, _) => Read();
+
+    /// <summary>The temperature reached, in °C.</summary>
+    public event Action<int>? Hot;
+
+    public void Start() => _poll.Start();
+
+    public void Dispose()
+    {
+        _poll.Stop();
+        _gpu.Dispose();
+    }
+
+    private void Read()
+    {
+        if (_gpu.Read() is not { } g)
+        {
+            // No NVIDIA GPU or driver: nothing to watch.
+            _poll.Stop();
+            return;
+        }
+        if (g.TemperatureC == 0 || !_alert.Next((int)g.TemperatureC, DateTimeOffset.Now)) return;
+        Log.Info($"heat: GPU at {g.TemperatureC} °C");
+        Hot?.Invoke((int)g.TemperatureC);
+    }
+}
+
+/// <summary>Files that finish downloading into the Downloads folder.</summary>
+internal sealed class DownloadWatcher : IDisposable
+{
+    private readonly Dispatcher _ui;
+    private readonly Dictionary<string, DateTime> _shown = new(StringComparer.OrdinalIgnoreCase);
+    private FileSystemWatcher? _watcher;
+
+    public DownloadWatcher(Dispatcher ui) => _ui = ui;
+
+    /// <summary>The full path of the finished file.</summary>
+    public event Action<string>? Finished;
+
+    public void Start()
+    {
+        var folder = DownloadsFolder();
+        if (folder is null || !Directory.Exists(folder)) return;
+        try
+        {
+            _watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName };
+            // Browsers write "x.crdownload" and rename it when done; other tools create the file directly.
+            _watcher.Renamed += (_, e) => Seen(e.FullPath);
+            _watcher.Created += (_, e) => Seen(e.FullPath);
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            Log.Error("downloads: watcher", ex);
+        }
+    }
+
+    public void Dispose()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    // Raised on a thread-pool thread; the file must still be there a moment later (not a temporary).
+    private void Seen(string path)
+    {
+        if (!Downloads.IsFinished(Path.GetFileName(path))) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1500);
+            if (!File.Exists(path)) return;
+            _ = _ui.BeginInvoke(() =>
+            {
+                var now = DateTime.UtcNow;
+                if (_shown.TryGetValue(path, out var at) && now - at < TimeSpan.FromSeconds(30)) return;
+                _shown[path] = now;
+                Finished?.Invoke(path);
+            });
+        });
+    }
+
+    private static string? DownloadsFolder()
+    {
+        var downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        if (SHGetKnownFolderPath(downloads, 0, IntPtr.Zero, out var path) != 0) return null;
+        try
+        {
+            return Marshal.PtrToStringUni(path);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(path);
+        }
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+}
+
+/// <summary>The system drive's free space, checked now and then; raised once a day while it is low.</summary>
+internal sealed class DiskWatcher : IDisposable
+{
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMinutes(10) };
+    private readonly DispatcherTimer _first = new() { Interval = TimeSpan.FromMinutes(1) };
+    private DateTime _warnedOn = DateTime.MinValue;
+
+    public DiskWatcher()
+    {
+        _poll.Tick += (_, _) => Read();
+        // A little after start, not among everything else starting.
+        _first.Tick += (_, _) =>
+        {
+            _first.Stop();
+            Read();
+        };
+    }
+
+    /// <summary>The drive ("C:") and the space left, in bytes.</summary>
+    public event Action<string, long>? Low;
+
+    public void Start()
+    {
+        _poll.Start();
+        _first.Start();
+    }
+
+    public void Dispose()
+    {
+        _poll.Stop();
+        _first.Stop();
+    }
+
+    private void Read()
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Environment.SystemDirectory)!;
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady || !DiskSpace.IsLow(drive.AvailableFreeSpace, drive.TotalSize)) return;
+            if (_warnedOn == DateTime.Today) return;
+            _warnedOn = DateTime.Today;
+            Log.Info($"disk: {root} low, {DiskSpace.Gigabytes(drive.AvailableFreeSpace)} left");
+            Low?.Invoke(root.TrimEnd(Path.DirectorySeparatorChar), drive.AvailableFreeSpace);
+        }
+        catch (IOException ex)
+        {
+            Log.Error("disk: free space", ex);
+        }
     }
 }

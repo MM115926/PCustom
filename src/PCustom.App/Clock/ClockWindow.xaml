@@ -12,7 +12,7 @@
         <!-- One cell per character, digits at a fixed width, so the time does not jitter as it changes. -->
         <StackPanel x:Name="Cells" Orientation="Horizontal"/>
     </Border>
-    <!-- The apps using the microphone or the camera; its room is kept, so the clock does not move. -->
+    <!-- The apps using the microphone or the camera, and the next alarm; its room is kept, so the clock does not move. -->
     <Border x:Name="UseRow" HorizontalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False">
         <StackPanel x:Name="UseItems" Orientation="Horizontal"/>
     </Border>

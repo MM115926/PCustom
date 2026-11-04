@@ -17,6 +17,14 @@ public sealed class OsdSettings
     public bool Devices { get; set; } = true;
     /// <summary>Another network joined, or the connection to the internet lost.</summary>
     public bool Network { get; set; } = true;
+    /// <summary>The GPU staying too hot.</summary>
+    public bool Heat { get; set; } = true;
+    /// <summary>A finished download, with buttons to open it or its folder.</summary>
+    public bool Downloads { get; set; } = true;
+    /// <summary>The system drive running out of space.</summary>
+    public bool DiskSpace { get; set; } = true;
+    /// <summary>A hotkey keeps the window in front above the others.</summary>
+    public bool TopmostHotkey { get; set; } = true;
     /// <summary>The new song in the bottom-left corner.</summary>
     public bool SongPopup { get; set; } = true;
     /// <summary>The pop-ups nobody asked for stay away while something runs full screen or is presented.</summary>

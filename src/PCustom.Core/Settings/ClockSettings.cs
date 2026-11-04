@@ -22,6 +22,9 @@ public sealed class ClockSettings : IFloatingSpot
     /// <summary>Opacity of the card behind the digits, 0..1 (1 is solid).</summary>
     public double Opacity { get; set; } = 0.5;
 
+    /// <summary>The next alarm or timer, under the time, when it rings within hours.</summary>
+    public bool NextAlarm { get; set; } = true;
+
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
     {

@@ -21,6 +21,7 @@ public sealed class Collapsible
     private static SettingsStore? _store;
 
     private readonly string _id;
+    private readonly bool _startsFolded;
     private readonly FrameworkElement _body;
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly RotateTransform _turn = new(0);
@@ -32,9 +33,11 @@ public sealed class Collapsible
         _store = store;
     }
 
-    public Collapsible(string id, UIElement header, FrameworkElement body, UIElement chevron)
+    /// <param name="startsFolded">Folded until first opened (the settings' blocks); the opened ones are kept instead.</param>
+    public Collapsible(string id, UIElement header, FrameworkElement body, UIElement chevron, bool startsFolded = false)
     {
         _id = id;
+        _startsFolded = startsFolded;
         _body = body;
         body.LayoutTransform = _scale;
         chevron.RenderTransformOrigin = new Point(0.5, 0.5);
@@ -46,7 +49,9 @@ public sealed class Collapsible
             Toggle();
         };
 
-        IsExpanded = _settings?.CollapsedSections.Contains(id) != true;
+        IsExpanded = startsFolded
+            ? _settings?.CollapsedSections.Contains(OpenKey) == true
+            : _settings?.CollapsedSections.Contains(id) != true;
         if (!IsExpanded)
         {
             _scale.ScaleY = 0;
@@ -57,6 +62,8 @@ public sealed class Collapsible
     }
 
     public bool IsExpanded { get; private set; }
+
+    private string OpenKey => "open:" + _id;
 
     public event EventHandler? ExpandedChanged;
 
@@ -86,8 +93,16 @@ public sealed class Collapsible
     private void Save()
     {
         if (_settings is null || _store is null) return;
-        _settings.CollapsedSections.Remove(_id);
-        if (!IsExpanded) _settings.CollapsedSections.Add(_id);
+        if (_startsFolded)
+        {
+            _settings.CollapsedSections.Remove(OpenKey);
+            if (IsExpanded) _settings.CollapsedSections.Add(OpenKey);
+        }
+        else
+        {
+            _settings.CollapsedSections.Remove(_id);
+            if (!IsExpanded) _settings.CollapsedSections.Add(_id);
+        }
         try
         {
             _store.Save(_settings);
