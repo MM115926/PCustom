@@ -61,6 +61,8 @@ public partial class LauncherPanel : Window
     private Button? _category;
     private int _loadVersion;
     private readonly SpotifyMedia _spotify;
+    private readonly SongChange _song = new();
+    private SongToast? _songToast;
     private readonly DigitKeyHook _keys;
     // Moves the progress bar between Spotify's own position updates while the song plays.
     private readonly DispatcherTimer _spotifyClock = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -85,6 +87,7 @@ public partial class LauncherPanel : Window
         _spotify.Changed += () =>
         {
             if (_shown && _category == SpotifyRow) RenderSpotify();
+            ShowSongChange();
         };
         _ = _spotify.StartAsync();
         _spotifyClock.Tick += (_, _) => RenderSpotifyProgress();
@@ -482,6 +485,22 @@ public partial class LauncherPanel : Window
 
     // ---- Spotify ----
 
+    // A skipped or finished song pops up in the corner; play, pause and seeking repeat the same song.
+    private void ShowSongChange()
+    {
+        var state = _spotify.State;
+        if (_song.IsNew(state?.Title, state?.Artist))
+        {
+            _songToast ??= new SongToast();
+            _songToast.Present(state!.Title, state.Artist, state.Cover);
+            Log.Info($"spotify: song toast (cover {(state.Cover is null ? "pending" : "shown")})");
+        }
+        else if (state is not null && _songToast?.ShownTitle == state.Title)
+        {
+            _songToast.UpdateCover(state.Cover);
+        }
+    }
+
     private void RenderSpotify()
     {
         var state = _spotify.State;
@@ -816,6 +835,7 @@ public partial class LauncherPanel : Window
         _crypto?.Stop();
         _spotifyClock.Stop();
         _spotify.Dispose();
+        _songToast?.Close();
         foreach (var item in _icons.Values) item.Dispose();
         _icons.Clear();
         base.OnClosed(e);
