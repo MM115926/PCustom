@@ -50,9 +50,12 @@
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>
-                    <!-- Shown while an app records from the microphone. -->
+                    <!-- While an app uses the microphone or the camera and the clock, which shows them, is off. -->
                     <TextBlock x:Name="MicInUse" Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="14" Foreground="#FFFFB900" VerticalAlignment="Center" Margin="2,0,6,0"
+                               Visibility="Collapsed"/>
+                    <TextBlock x:Name="CameraInUse" Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="14" Foreground="#FF3FD07A" VerticalAlignment="Center" Margin="2,0,6,0"
                                Visibility="Collapsed"/>
                     <Button x:Name="OverflowButton" Style="{StaticResource TrayButton}" Content="&#xE70E;"
                             ToolTip="Mostrar iconos ocultos" Click="OnOverflowClick"/>
@@ -105,6 +108,14 @@
                                         <Border x:Name="Pill" Height="3" Width="6" CornerRadius="1.5"
                                                 VerticalAlignment="Bottom" Margin="0,0,0,2"
                                                 Background="#99FFFFFF" Visibility="Collapsed"/>
+                                        <!-- Messages waiting (WhatsApp, Instagram). -->
+                                        <Border x:Name="Badge" MinWidth="15" Height="15" CornerRadius="7.5" Padding="3,0"
+                                                Background="#FFE5484D" BorderBrush="#FF202024" BorderThickness="1.5"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,3,0"
+                                                Visibility="Collapsed">
+                                            <TextBlock Text="{Binding Badge}" FontSize="9" FontWeight="SemiBold" Foreground="White"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
                                     </Grid>
                                 </Button>
                                 <DataTemplate.Triggers>
@@ -114,6 +125,9 @@
                                     <DataTrigger Binding="{Binding IsActive}" Value="True">
                                         <Setter TargetName="Pill" Property="Width" Value="16"/>
                                         <Setter TargetName="Pill" Property="Background" Value="{StaticResource Accent}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasBadge}" Value="True">
+                                        <Setter TargetName="Badge" Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding IsFlashing}" Value="True">
                                         <Setter TargetName="Pill" Property="Width" Value="16"/>

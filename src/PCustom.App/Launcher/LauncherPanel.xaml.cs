@@ -491,7 +491,7 @@ public partial class LauncherPanel : Window
         var state = _spotify.State;
         if (_song.IsNew(state?.Title, state?.Artist))
         {
-            if (!SongToast.Enabled) return;
+            if (!SongToast.Enabled || PCustom.App.Osd.Quiet.Now) return;
             _songToast ??= new SongToast();
             _songToast.Present(state!.Title, state.Artist, state.Cover);
             Log.Info($"spotify: song toast (cover {(state.Cover is null ? "pending" : "shown")})");
@@ -805,6 +805,51 @@ public partial class LauncherPanel : Window
         ScreenTop.Text = used.Count == 0 ? "" : $"{(all ? "Más usada de siempre" : "Más usada")}: {used[0].Name}";
         ScreenSince.Text = SinceText(_settings.ScreenTimeSince);
         ScreenCount.Text = used.Count == 1 ? "1 app" : $"{used.Count} apps";
+        WeekPanel.Visibility = week ? Visibility.Visible : Visibility.Collapsed;
+        if (week) RenderWeekBars();
+    }
+
+    private static readonly string[] DayLetters = { "L", "M", "X", "J", "V", "S", "D" };
+
+    // One bar per day, Monday first, as tall as its share of the busiest day; today in the accent colour.
+    private void RenderWeekBars()
+    {
+        var now = DateTimeOffset.Now;
+        var monday = ScreenTime.MondayOf(now);
+        var days = ScreenTime.DayTotals(_settings, monday);
+        var most = Math.Max(1, days.Max());
+        var today = (now.Date - monday).Days;
+        WeekBars.Children.Clear();
+        for (var i = 0; i < 7; i++)
+        {
+            var cell = new DockPanel { Margin = new Thickness(3, 0, 3, 0), ToolTip = $"{DayLetters[i]}: {AppUsage.FormatMinutes(days[i])}" };
+            var label = new TextBlock
+            {
+                Text = DayLetters[i], FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (Brush)FindResource(i == today ? "TextPrimary" : "TextSubtle"),
+            };
+            DockPanel.SetDock(label, System.Windows.Controls.Dock.Bottom);
+            cell.Children.Add(label);
+            cell.Children.Add(new Border
+            {
+                VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 0, 3),
+                Height = days[i] <= 0 ? 2 : Math.Max(4, days[i] / most * 36),
+                Background = i == today ? (Brush)FindResource("Accent") : i > today ? WeekBarFuture : WeekBarPast,
+            });
+            WeekBars.Children.Add(cell);
+        }
+        ScreenCompare.Text = ScreenTime.Compare(_settings, now) ?? "";
+        ScreenCompare.Visibility = ScreenCompare.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static readonly Brush WeekBarPast = FrozenBrush(0x66, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush WeekBarFuture = FrozenBrush(0x1F, 0xFF, 0xFF, 0xFF);
+
+    private static Brush FrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
     }
 
     private void OnPinAppClick(object sender, RoutedEventArgs e)

@@ -66,6 +66,12 @@ public sealed class LauncherSettings : IFloatingSpot
     /// <summary>The day screen time started being counted (yyyy-MM-dd).</summary>
     public string? ScreenTimeSince { get; set; }
 
+    /// <summary>Minutes in front per day (yyyy-MM-dd), per app ("Kind|Target"), for the last two weeks.</summary>
+    public Dictionary<string, Dictionary<string, double>> ScreenDays { get; set; } = new();
+
+    /// <summary>The week (its Monday) whose summary was last shown.</summary>
+    public string? WeekSummaryShown { get; set; }
+
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
     {
@@ -86,5 +92,20 @@ public sealed class LauncherSettings : IFloatingSpot
             if (!ScreenTotals.ContainsKey(key)) ScreenTotals[key] = new ScreenTotal { Name = a.Name, Minutes = a.WeekMinutes };
         }
         ScreenTimeSince ??= RecentApps.Where(a => a.Day is not null).Select(a => a.Day!).Min();
+        ScreenDays = ScreenDays is null
+            ? new()
+            : ScreenDays.Where(kv => kv.Value is not null)
+                .ToDictionary(kv => kv.Key, kv => new Dictionary<string, double>(
+                    kv.Value.Where(m => double.IsFinite(m.Value) && m.Value > 0), StringComparer.OrdinalIgnoreCase));
+        // Days counted before the daily record existed: today's figures still hold them.
+        if (ScreenDays.Count == 0)
+        {
+            foreach (var a in RecentApps.Where(a => a.Day is not null && a.TodayMinutes > 0))
+            {
+                if (!ScreenDays.TryGetValue(a.Day!, out var day))
+                    ScreenDays[a.Day!] = day = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                day[PCustom.Core.Launcher.ScreenTime.KeyOf(a)] = a.TodayMinutes;
+            }
+        }
     }
 }

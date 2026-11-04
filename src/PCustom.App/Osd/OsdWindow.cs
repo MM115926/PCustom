@@ -45,6 +45,12 @@ internal abstract class OsdWindow : Window
         };
     }
 
+    protected TimeSpan Life
+    {
+        get => _life.Interval;
+        set => _life.Interval = value;
+    }
+
     /// <summary>The pointer on it, or a slider being dragged.</summary>
     protected virtual bool KeepOpen => IsMouseOver;
 

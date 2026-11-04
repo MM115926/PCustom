@@ -21,6 +21,17 @@ internal sealed class DockItem : INotifyPropertyChanged
     public bool IsRunning => Windows.Count > 0;
     public bool IsActive { get; private set; }
     public bool IsFlashing { get; private set; }
+    /// <summary>Messages waiting in this chat app: "3", "9+"; empty for none.</summary>
+    public string Badge { get; private set; } = "";
+    public bool HasBadge => Badge.Length > 0;
+
+    public void SetBadge(int count)
+    {
+        var badge = count <= 0 ? "" : count > 9 ? "9+" : count.ToString();
+        if (badge == Badge) return;
+        Badge = badge;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

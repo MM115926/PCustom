@@ -6,9 +6,15 @@
         Topmost="True" ShowActivated="False"
         AllowsTransparency="True" Background="Transparent"
         SizeToContent="WidthAndHeight">
+    <StackPanel x:Name="Root">
     <Border x:Name="Card" Cursor="SizeAll" BorderBrush="#26FFFFFF" BorderThickness="1"
             ToolTipService.InitialShowDelay="1200" ToolTip="Arrastra para mover · rueda: tamaño · Mayús + rueda: opacidad · doble clic: centrar">
         <!-- One cell per character, digits at a fixed width, so the time does not jitter as it changes. -->
         <StackPanel x:Name="Cells" Orientation="Horizontal"/>
     </Border>
+    <!-- The apps using the microphone or the camera; its room is kept, so the clock does not move. -->
+    <Border x:Name="UseRow" HorizontalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False">
+        <StackPanel x:Name="UseItems" Orientation="Horizontal"/>
+    </Border>
+    </StackPanel>
 </Window>

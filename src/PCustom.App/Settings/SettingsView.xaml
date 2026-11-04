@@ -42,9 +42,25 @@
         <CheckBox x:Name="OsdMicToggle" Style="{StaticResource Switch}" Content="Micrófono"
                   Click="OnChanged" Margin="0,6,0,0"/>
         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                   Text="Avisa al silenciarlo o activarlo, y la barra muestra un micrófono mientras alguna app lo usa."/>
+                   Text="Avisa al silenciarlo o activarlo, y bajo el reloj sale qué app lo está usando."/>
+        <CheckBox x:Name="OsdMicHotkeyToggle" Style="{StaticResource Switch}" Content="Atajo para silenciar el micrófono"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdCameraToggle" Style="{StaticResource Switch}" Content="Cámara en uso, bajo el reloj"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdBatteryToggle" Style="{StaticResource Switch}" Content="Batería y cargador"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdDevicesToggle" Style="{StaticResource Switch}" Content="Bluetooth y USB"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdNetworkToggle" Style="{StaticResource Switch}" Content="Wi-Fi e internet"
+                  Click="OnChanged" Margin="0,6,0,0"/>
         <CheckBox x:Name="OsdSongToggle" Style="{StaticResource Switch}" Content="Canción nueva de Spotify"
                   Click="OnChanged" Margin="0,6,0,0"/>
+        <CheckBox x:Name="OsdQuietToggle" Style="{StaticResource Switch}" Content="Sin avisos en pantalla completa"
+                  Click="OnChanged" Margin="0,6,0,0"/>
+        <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Mientras juegas, ves algo o presentas, PCustom no saca canción, red ni dispositivos."/>
+        <Button Style="{StaticResource LinkButton}" Content="Silenciar también los avisos de WhatsApp (ajustes de Windows)"
+                Click="OnWindowsQuietClick" HorizontalAlignment="Left" Margin="0,4,0,0"/>
         <Border Height="1" Background="{StaticResource Divider}" Margin="0,10"/>
         <Button Style="{StaticResource LinkButton}" Content="Cerrar PCustom" Click="OnExit"
                 HorizontalAlignment="Left"/>
