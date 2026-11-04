@@ -169,4 +169,13 @@ public class ChatTrackerTests
         Assert.False(ChatTracker.IsInstagram(new RawToast(2, Wa, new[] { "ana_g", "hola" }, T0, "WhatsApp")));
         Assert.False(ChatTracker.IsWhatsApp(new RawToast(3, "", new[] { "x" }, T0, "Instagram")));
     }
+
+    [Fact]
+    public void A_message_with_an_instagram_link_stays_with_its_own_app()
+    {
+        var link = "mira esto https://www.instagram.com/reel/abc/";
+        Assert.False(ChatTracker.IsInstagram(new RawToast(1, Wa, new[] { "Ana", link }, T0, "WhatsApp")));
+        Assert.False(ChatTracker.IsInstagram(new RawToast(2, "", new[] { "Ana", link }, T0, "Telegram")));
+        Assert.True(ChatTracker.IsWhatsApp(new RawToast(3, Wa, new[] { "Ana", link }, T0, "WhatsApp")));
+    }
 }

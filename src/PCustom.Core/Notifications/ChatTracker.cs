@@ -23,11 +23,13 @@ public sealed class ChatTracker
     /// <summary>
     /// Instagram has no desktop app: its toasts come from Chrome, either from a tab (sender "Google
     /// Chrome", the site in the attribution text) or from Instagram installed as an app (sender
-    /// "Instagram").
+    /// "Instagram"). The site must be a line of its own (Chrome's attribution), never part of a
+    /// message: a WhatsApp message with an Instagram link is still WhatsApp's.
     /// </summary>
     public static bool IsInstagram(RawToast t) =>
-        t.AppDisplayName.Contains("Instagram", StringComparison.OrdinalIgnoreCase)
-        || t.Texts.Any(x => x.Contains(InstagramSite, StringComparison.OrdinalIgnoreCase));
+        !IsWhatsApp(t)
+        && (t.AppDisplayName.Contains("Instagram", StringComparison.OrdinalIgnoreCase)
+            || t.Texts.Any(IsSiteLine));
 
     /// <summary>
     /// Instagram sends a summary toast ("Tienes 2 mensajes nuevos") next to the one with the message
