@@ -45,8 +45,7 @@ internal sealed class BrightnessOsd : OsdWindow
         Content = new Border
         {
             Background = Fill, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            // Same size as the volume card, with room on the right where that one has its arrow.
-            Padding = new Thickness(10, 8, 36, 8), Margin = new Thickness(12), Width = 240, MinHeight = 48,
+            Padding = new Thickness(10, 8, 12, 8), Margin = new Thickness(12), Width = 240, MinHeight = 48,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.45 },
             Child = row,
         };
