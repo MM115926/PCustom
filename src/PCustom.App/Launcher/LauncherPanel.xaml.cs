@@ -75,6 +75,11 @@ public partial class LauncherPanel : Window
         _history = history;
         _save = save;
         _isOverSquare = isOverSquare;
+        if (Edition.Lite)
+        {
+            foreach (var row in new UIElement[] { ClaudeRow, ProjectsRow, CryptoRow, UsageFooter })
+                row.Visibility = Visibility.Collapsed;
+        }
         ClaudeRow.MouseEnter += (_, _) => ShowCategory(ClaudeRow);
         AppsRow.MouseEnter += (_, _) => ShowCategory(AppsRow);
         SpotifyRow.MouseEnter += (_, _) => ShowCategory(SpotifyRow);
@@ -183,6 +188,7 @@ public partial class LauncherPanel : Window
 
     private async void RefreshUsage()
     {
+        if (Edition.Lite) return;
         _limits = ClaudeUsageReader.ReadLimits();
         var now = DateTimeOffset.Now;
         ShowLeft(FiveHourBar, FiveHourLeft, _limits?.FiveHour, now);

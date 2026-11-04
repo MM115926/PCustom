@@ -121,7 +121,7 @@
                 </DockPanel>
                 <StackPanel x:Name="DesktopBody" Style="{StaticResource BlockBody}">
                     <CheckBox x:Name="LauncherToggle" Content="Cuadrito de accesos" Click="OnChanged"/>
-                    <TextBlock Style="{StaticResource Note}"
+                    <TextBlock x:Name="LauncherNote" Style="{StaticResource Note}"
                                Text="Sesiones de Claude Code, las apps que más usas, alarmas y una nota. Arrástralo para moverlo; la rueda cambia su tamaño."/>
                     <CheckBox x:Name="ClockToggle" Content="Reloj flotante" Click="OnChanged"/>
                     <TextBlock Style="{StaticResource Note}"

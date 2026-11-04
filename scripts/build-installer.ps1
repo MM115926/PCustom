@@ -4,10 +4,13 @@
 #      user's certificate store (created the first time; never written to the repository),
 #   3. builds the setup exe carrying the package and the public certificate.
 # The package version is the manifest's; raise it (-Version) for an update to install over an older one.
-param([string]$Version)
+# -Lite builds the edition without Claude Code and crypto (PCustomSetup-Lite.exe).
+param([string]$Version, [switch]$Lite)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $release = Join-Path $root 'artifacts\release'
+$setupName = if ($Lite) { 'PCustomSetup-Lite' } else { 'PCustomSetup' }
+$edition = if ($Lite) { 'Lite' } else { 'Full' }
 $layout = Join-Path $release 'layout'
 $payload = Join-Path $root 'installer\PCustom.Setup\payload'
 $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory |
@@ -16,11 +19,13 @@ if (-not $kit) { throw 'Windows SDK not found (makeappx.exe / signtool.exe)' }
 $makeappx = Join-Path $kit.FullName 'x64\makeappx.exe'
 $signtool = Join-Path $kit.FullName 'x64\signtool.exe'
 
-Remove-Item $release -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $layout -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $release "$setupName.exe") -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $layout, $payload | Out-Null
 
 # 1. PCustom with its own runtime.
-dotnet publish (Join-Path $root 'src\PCustom.App\PCustom.App.csproj') -c Release -r win-x64 --self-contained true -o $layout --nologo
+dotnet publish (Join-Path $root 'src\PCustom.App\PCustom.App.csproj') -c Release -r win-x64 --self-contained true -o $layout --nologo `
+    -p:Edition=$edition
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 Copy-Item (Join-Path $root 'packaging\Assets') $layout -Recurse -Force
 [xml]$manifest = Get-Content (Join-Path $root 'packaging\AppxManifest.xml') -Raw
@@ -45,9 +50,11 @@ if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
 Export-Certificate -Cert $cert -FilePath (Join-Path $payload 'PCustom.cer') | Out-Null
 
 # 3. The setup exe.
-dotnet publish (Join-Path $root 'installer\PCustom.Setup\PCustom.Setup.csproj') -c Release -o $release --nologo
+$setupOut = Join-Path $release 'setup'
+dotnet publish (Join-Path $root 'installer\PCustom.Setup\PCustom.Setup.csproj') -c Release -o $setupOut --nologo `
+    -p:AssemblyName=$setupName
 if ($LASTEXITCODE -ne 0) { throw 'setup publish failed' }
-Get-ChildItem $release -File | Where-Object { $_.Name -ne 'PCustomSetup.exe' } | Remove-Item -Force
-Remove-Item $layout -Recurse -Force
-$exe = Get-Item (Join-Path $release 'PCustomSetup.exe')
+Move-Item (Join-Path $setupOut "$setupName.exe") $release -Force
+Remove-Item $setupOut, $layout -Recurse -Force
+$exe = Get-Item (Join-Path $release "$setupName.exe")
 Write-Host ("Built {0} ({1:N0} MB), package {2}" -f $exe.FullName, ($exe.Length / 1MB), $manifest.Package.Identity.Version)
