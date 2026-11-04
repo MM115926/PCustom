@@ -1,0 +1,145 @@
+<Window x:Class="PCustom.App.Dock.DockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PCustom Dock"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" ShowActivated="False"
+        Background="Transparent"
+        SizeToContent="WidthAndHeight"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
+        Foreground="{StaticResource TextPrimary}">
+    <Border x:Name="DockRoot" Background="#66202024" BorderBrush="{StaticResource Divider}" BorderThickness="1"
+            CornerRadius="8" Padding="6,1">
+        <StackPanel>
+            <!-- Tray overflow: a second row above the tray, inside the same acrylic surface. -->
+            <Border x:Name="OverflowRow" Visibility="Collapsed" HorizontalAlignment="Right" Margin="0,2,0,4"
+                    Padding="2" CornerRadius="6" Background="#14FFFFFF">
+                <ItemsControl x:Name="OverflowIcons" MaxWidth="196">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource TrayIconCell}" ToolTip="{Binding Title}"
+                                    MouseEnter="OnTrayMouseEnter" MouseLeave="OnTrayMouseLeave"
+                                    MouseMove="OnTrayMouseMove" MouseDown="OnTrayMouseDown" MouseUp="OnTrayMouseUp">
+                                <Image Source="{Binding Icon}" Width="16" Height="16"/>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+
+            <!-- Window height 40 + 2*1 padding + 2*1 border, plus the 4 DIP margin = 48 DIP: the band
+                 Windows reserves for its own taskbar, so Start and the flyouts open just above the dock. -->
+            <DockPanel Height="40" LastChildFill="True">
+                <Button x:Name="PowerButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
+                        ToolTip="Inicio/Apagado" Click="OnPowerClick">
+                    <TextBlock Text="&#xE7E8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{StaticResource TextPrimary}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+                <Button x:Name="SearchButton" DockPanel.Dock="Left" Style="{StaticResource DockButton}"
+                        ToolTip="Buscar" Click="OnSearchClick">
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{StaticResource TextPrimary}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Border Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>
+                    <!-- While an app uses the microphone or the camera and the clock, which shows them, is off. -->
+                    <TextBlock x:Name="MicInUse" Text="&#xE720;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="14" Foreground="#FFFFB900" VerticalAlignment="Center" Margin="2,0,6,0"
+                               Visibility="Collapsed"/>
+                    <TextBlock x:Name="CameraInUse" Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="14" Foreground="#FF3FD07A" VerticalAlignment="Center" Margin="2,0,6,0"
+                               Visibility="Collapsed"/>
+                    <Button x:Name="OverflowButton" Style="{StaticResource TrayButton}" Content="&#xE70E;"
+                            ToolTip="Mostrar iconos ocultos" Click="OnOverflowClick"/>
+                    <ItemsControl x:Name="TrayIcons" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource TrayIconCell}" ToolTip="{Binding Title}"
+                                        MouseEnter="OnTrayMouseEnter" MouseLeave="OnTrayMouseLeave"
+                                        MouseMove="OnTrayMouseMove" MouseDown="OnTrayMouseDown" MouseUp="OnTrayMouseUp">
+                                    <Image Source="{Binding Icon}" Width="16" Height="16"/>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="ClockButton" Style="{StaticResource TrayButton}" Padding="8,0"
+                            ToolTip="Notificaciones" Click="OnClockClick">
+                        <!-- The tray style's icon font has no digits: the clock sets the text font back. -->
+                        <StackPanel VerticalAlignment="Center" TextElement.FontFamily="Segoe UI Variable Text, Segoe UI">
+                            <TextBlock x:Name="TimeText" HorizontalAlignment="Right" FontSize="12"
+                                       Foreground="{StaticResource TextPrimary}"/>
+                            <TextBlock x:Name="DateText" HorizontalAlignment="Right" FontSize="11"
+                                       Foreground="{StaticResource TextSubtle}"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <Border DockPanel.Dock="Left" Width="1" Height="24" Margin="6,0" Background="{StaticResource Divider}"/>
+
+                <ScrollViewer x:Name="TaskScroller" HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollBarVisibility="Disabled" Focusable="False"
+                              PreviewMouseWheel="OnTaskWheel">
+                    <ItemsControl x:Name="TaskItems">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource DockButton}" ToolTip="{Binding Title}"
+                                        PreviewMouseUp="OnItemMouseUp"
+                                        MouseEnter="OnItemMouseEnter" MouseLeave="OnItemMouseLeave">
+                                    <Grid Width="40" Height="38">
+                                        <Image Source="{Binding Icon}" Width="24" Height="24"
+                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <Border x:Name="Pill" Height="3" Width="6" CornerRadius="1.5"
+                                                VerticalAlignment="Bottom" Margin="0,0,0,2"
+                                                Background="#99FFFFFF" Visibility="Collapsed"/>
+                                        <!-- Messages waiting (WhatsApp, Instagram). -->
+                                        <Border x:Name="Badge" MinWidth="15" Height="15" CornerRadius="7.5" Padding="3,0"
+                                                Background="#FFE5484D" BorderBrush="#FF202024" BorderThickness="1.5"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,3,0"
+                                                Visibility="Collapsed">
+                                            <TextBlock Text="{Binding Badge}" FontSize="9" FontWeight="SemiBold" Foreground="White"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+                                </Button>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                        <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                        <Setter TargetName="Pill" Property="Width" Value="16"/>
+                                        <Setter TargetName="Pill" Property="Background" Value="{StaticResource Accent}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasBadge}" Value="True">
+                                        <Setter TargetName="Badge" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsFlashing}" Value="True">
+                                        <Setter TargetName="Pill" Property="Width" Value="16"/>
+                                        <Setter TargetName="Pill" Property="Background" Value="#FFFFB900"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,239 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using ManagedShell.WindowsTasks;
+using PCustom.App.Interop;
+
+namespace PCustom.App.Dock;
+
+/// <summary>
+/// Live previews of an app's windows over its dock button (Windows' own thumbnails, drawn by DWM):
+/// one card per window with its title; a click brings that window to the front. Fades in and out.
+/// </summary>
+internal sealed class DockPreview : Window
+{
+    private const double MaxThumbWidth = 220;
+    private const double MaxThumbHeight = 130;
+    private const int MaxWindows = 5;
+    private static readonly TimeSpan FadeTime = TimeSpan.FromMilliseconds(150);
+    private static readonly Brush Fill = Frozen(Color.FromArgb(0xF2, 0x20, 0x20, 0x24));
+    private static readonly Brush Edge = Frozen(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush Hover = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+
+    private readonly StackPanel _cards = new() { Orientation = Orientation.Horizontal };
+    private readonly List<(IntPtr Thumb, FrameworkElement Slot)> _thumbs = new();
+    private readonly System.Diagnostics.Stopwatch _fadeClock = new();
+    private IntPtr _hwnd;
+    private double _fadeFrom;
+    private double _fadeTo;
+    private bool _fading;
+
+    public DockPreview()
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Content = new Border
+        {
+            Background = Fill, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(6), Child = _cards,
+        };
+        SourceInitialized += (_, _) =>
+        {
+            _hwnd = new WindowInteropHelper(this).Handle;
+            var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+            Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, (IntPtr)(ex | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW));
+        };
+        LayoutUpdated += (_, _) => PlaceThumbs();
+    }
+
+    /// <summary>The window asked to come to the front by a click on its card.</summary>
+    public event Action<ApplicationWindow>? Picked;
+
+    public bool Showing => IsVisible && _fadeTo > 0;
+
+    /// <summary>Windows drawn right now (for the debug log).</summary>
+    public int ThumbCount => _thumbs.Count;
+
+    /// <summary>Shows the windows above <paramref name="anchor"/> (screen DIP rect of the button).</summary>
+    public void Present(IReadOnlyList<ApplicationWindow> windows, Rect anchor)
+    {
+        if (!IsVisible)
+        {
+            Opacity = 0;
+            Show();
+        }
+        Build(windows.Take(MaxWindows).ToList());
+        UpdateLayout();
+        Left = anchor.Left + anchor.Width / 2 - ActualWidth / 2;
+        var area = SystemParameters.VirtualScreenLeft;
+        Left = Math.Max(area, Left);
+        Top = anchor.Top - ActualHeight - 6;
+        FadeTo(1);
+    }
+
+    public void Dismiss()
+    {
+        if (!IsVisible || _fadeTo == 0) return;
+        FadeTo(0);
+    }
+
+    private void Build(List<ApplicationWindow> windows)
+    {
+        ClearThumbs();
+        _cards.Children.Clear();
+        foreach (var w in windows)
+        {
+            if (DwmRegisterThumbnail(_hwnd, w.Handle, out var thumb) != 0) continue;
+            DwmQueryThumbnailSourceSize(thumb, out var size);
+            var scale = Math.Min(MaxThumbWidth / Math.Max(1, size.cx), MaxThumbHeight / Math.Max(1, size.cy));
+            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            scale = Math.Min(scale, 1 / dpi);
+            var slot = new Border
+            {
+                Width = Math.Max(60, size.cx * scale), Height = Math.Max(40, size.cy * scale), Margin = new Thickness(0, 4, 0, 0),
+            };
+            var title = new TextBlock
+            {
+                Text = w.Title, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = MaxThumbWidth,
+                Foreground = (Brush)Application.Current.FindResource("TextPrimary"),
+            };
+            var body = new StackPanel();
+            body.Children.Add(title);
+            body.Children.Add(slot);
+            var card = new Border
+            {
+                Child = body, Padding = new Thickness(8, 6, 8, 8), CornerRadius = new CornerRadius(7),
+                Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = w.Title,
+            };
+            card.MouseEnter += (_, _) => card.Background = Hover;
+            card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+            var window = w;
+            card.MouseLeftButtonUp += (_, _) =>
+            {
+                Picked?.Invoke(window);
+                Dismiss();
+            };
+            _cards.Children.Add(card);
+            _thumbs.Add((thumb, slot));
+        }
+    }
+
+    // The thumbnails are drawn by DWM over the window, at the slots' places in device pixels.
+    private void PlaceThumbs()
+    {
+        if (_hwnd == IntPtr.Zero || PresentationSource.FromVisual(this) is not { } source) return;
+        var toDevice = source.CompositionTarget!.TransformToDevice;
+        foreach (var (thumb, slot) in _thumbs)
+        {
+            if (!slot.IsLoaded) continue;
+            var topLeft = toDevice.Transform(slot.TranslatePoint(new Point(0, 0), this));
+            var bottomRight = toDevice.Transform(slot.TranslatePoint(new Point(slot.ActualWidth, slot.ActualHeight), this));
+            var props = new DWM_THUMBNAIL_PROPERTIES
+            {
+                dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination = new RECT((int)topLeft.X, (int)topLeft.Y, (int)bottomRight.X, (int)bottomRight.Y),
+                opacity = (byte)Math.Round(255 * Math.Clamp(Opacity, 0, 1)),
+                fVisible = true,
+                fSourceClientAreaOnly = false,
+            };
+            DwmUpdateThumbnailProperties(thumb, ref props);
+        }
+    }
+
+    // Window and thumbnails fade together (DWM draws the thumbnails apart from WPF's opacity).
+    private void FadeTo(double to)
+    {
+        _fadeFrom = Opacity;
+        _fadeTo = to;
+        _fadeClock.Restart();
+        if (_fading) return;
+        _fading = true;
+        CompositionTarget.Rendering += OnFadeFrame;
+    }
+
+    private void OnFadeFrame(object? sender, EventArgs e)
+    {
+        var t = Math.Clamp(_fadeClock.Elapsed.TotalMilliseconds / FadeTime.TotalMilliseconds, 0, 1);
+        Opacity = _fadeFrom + (_fadeTo - _fadeFrom) * t;
+        PlaceThumbs();
+        if (t < 1) return;
+        _fading = false;
+        CompositionTarget.Rendering -= OnFadeFrame;
+        if (_fadeTo == 0)
+        {
+            ClearThumbs();
+            Hide();
+        }
+    }
+
+    private void ClearThumbs()
+    {
+        foreach (var (thumb, _) in _thumbs) DwmUnregisterThumbnail(thumb);
+        _thumbs.Clear();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_fading) CompositionTarget.Rendering -= OnFadeFrame;
+        ClearThumbs();
+        base.OnClosed(e);
+    }
+
+    private static Brush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private const int DWM_TNP_RECTDESTINATION = 0x1;
+    private const int DWM_TNP_OPACITY = 0x4;
+    private const int DWM_TNP_VISIBLE = 0x8;
+    private const int DWM_TNP_SOURCECLIENTAREAONLY = 0x10;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+        public RECT(int l, int t, int r, int b) => (Left, Top, Right, Bottom) = (l, t, r, b);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SIZE
+    {
+        public int cx, cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DWM_THUMBNAIL_PROPERTIES
+    {
+        public int dwFlags;
+        public RECT rcDestination;
+        public RECT rcSource;
+        public byte opacity;
+        [MarshalAs(UnmanagedType.Bool)] public bool fVisible;
+        [MarshalAs(UnmanagedType.Bool)] public bool fSourceClientAreaOnly;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmRegisterThumbnail(IntPtr destination, IntPtr source, out IntPtr thumbnail);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmUnregisterThumbnail(IntPtr thumbnail);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmQueryThumbnailSourceSize(IntPtr thumbnail, out SIZE size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmUpdateThumbnailProperties(IntPtr thumbnail, ref DWM_THUMBNAIL_PROPERTIES properties);
+}
