@@ -22,6 +22,7 @@ public partial class SettingsView : UserControl
         _ = new PCustom.App.Shell.Collapsible("settings.general", GeneralHeader, GeneralBody, GeneralChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.dock", DockHeader, DockBody, DockChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.desktop", DesktopHeader, DesktopBody, DesktopChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.boxes", BoxesHeader, BoxesBody, BoxesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.info", InfoHeader, InfoBody, InfoChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.osd", OsdHeader, OsdBody, OsdChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.notices", NoticesHeader, NoticesBody, NoticesChevron, startsFolded: true);
@@ -46,6 +47,10 @@ public partial class SettingsView : UserControl
         WinKeyToggle.IsChecked = settings.Dock.WinKeyShowsDock;
         DockPreviewsToggle.IsChecked = settings.Dock.Previews;
         InfoToggle.IsChecked = settings.Info.Enabled;
+        DeskToggle.IsChecked = settings.Desk.Enabled;
+        DeskHoverToggle.IsChecked = settings.Desk.CapsuleOpen == PCustom.Core.Desk.CapsuleOpen.Hover;
+        DeskAutoToggle.IsChecked = settings.Desk.AutoOrganize;
+        ShowDelay();
         InfoNetToggle.IsChecked = settings.Info.NetStats;
         DockVolumeToggle.IsChecked = settings.Dock.AppVolumeWheel;
         InfoWeatherToggle.IsChecked = settings.Info.Weather;
@@ -82,6 +87,9 @@ public partial class SettingsView : UserControl
         _settings.Dock.WinKeyShowsDock = WinKeyToggle.IsChecked == true;
         _settings.Dock.Previews = DockPreviewsToggle.IsChecked == true;
         _settings.Info.Enabled = InfoToggle.IsChecked == true;
+        _settings.Desk.Enabled = DeskToggle.IsChecked == true;
+        _settings.Desk.CapsuleOpen = DeskHoverToggle.IsChecked == true ? PCustom.Core.Desk.CapsuleOpen.Hover : PCustom.Core.Desk.CapsuleOpen.Click;
+        _settings.Desk.AutoOrganize = DeskAutoToggle.IsChecked == true;
         _settings.Info.NetStats = InfoNetToggle.IsChecked == true;
         _settings.Dock.AppVolumeWheel = DockVolumeToggle.IsChecked == true;
         _settings.Info.Weather = InfoWeatherToggle.IsChecked == true;
@@ -184,6 +192,56 @@ public partial class SettingsView : UserControl
             PCustom.App.Diagnostics.Log.Error("settings: notifications page", ex);
         }
     }
+
+    // ---- Desktop boxes ----
+
+    private static readonly int[] Delays = { 10, 30, 60, 300, 1800, 3600 };
+
+    private void ShowDelay()
+    {
+        var s = _settings.Desk.OrganizeDelaySeconds;
+        DeskDelayButton.Content = s < 60 ? $"{s} s" : s < 3600 ? $"{s / 60} min" : $"{s / 3600} h";
+    }
+
+    private void OnDelayClick(object sender, RoutedEventArgs e)
+    {
+        var now = _settings.Desk.OrganizeDelaySeconds;
+        _settings.Desk.OrganizeDelaySeconds = Delays.FirstOrDefault(d => d > now, Delays[0]);
+        ShowDelay();
+        _onChanged();
+    }
+
+    private void OnNewBoxClick(object sender, RoutedEventArgs e)
+    {
+        if (PCustom.App.Desk.DeskHost.Current is not { } desk) return;
+        var title = PCustom.App.Desk.TextPrompt.Ask(Window.GetWindow(this), "Nueva caja", "Caja", 4);
+        if (string.IsNullOrWhiteSpace(title)) return;
+        try
+        {
+            desk.NewBox(title.Trim());
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"No se pudo crear la carpeta de la caja: {ex.Message}", "PCustom");
+            return;
+        }
+        _settings.Desk.Enabled = true;
+        DeskToggle.IsChecked = true;
+        desk.Changed();
+    }
+
+    private void OnMapFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (PCustom.App.Desk.DeskHost.Current is not { } desk) return;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Carpeta que mostrará la caja" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        desk.MapFolder(dialog.FolderName);
+        _settings.Desk.Enabled = true;
+        DeskToggle.IsChecked = true;
+        desk.Changed();
+    }
+
+    private void OnOrganizeClick(object sender, RoutedEventArgs e) => PCustom.App.Desk.DeskHost.Current?.OrganizeNow();
 
     private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).RequestExit("settings menu");
 }

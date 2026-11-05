@@ -38,6 +38,8 @@ public sealed class AppSettings
 
     public InfoSettings Info { get; set; } = new();
 
+    public PCustom.Core.Desk.DeskSettings Desk { get; set; } = new();
+
     public OsdSettings Osd { get; set; } = new();
 
     /// <summary>Panel modules folded to their header (module ids).</summary>

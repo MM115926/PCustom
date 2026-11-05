@@ -6,6 +6,7 @@
 #   dock-preview  one-shot: window previews of the first running app   dock-preview-hide  one-shot: hide them
 #   dock-restart  one-shot: stop and start the dock inside the running process (settings off/on)
 #   info-forecast, info-ping  one-shot: show the info panel's forecast or ping card   info-detail-hide  one-shot: hide it
+#   desk-preview-<boxId>  one-shot: preview a box's second file (with desk-preview-next-<boxId>: its third)   desk-preview-hide-<boxId>  one-shot: hide it
 param([Parameter(Mandatory)][string]$Flag, [switch]$Remove, [switch]$Unpackaged)
 $ErrorActionPreference = 'Stop'
 $plain = Join-Path $env:LOCALAPPDATA 'PCustom\debug'

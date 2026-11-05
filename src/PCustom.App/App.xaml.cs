@@ -21,6 +21,7 @@ public partial class App : Application
     private LauncherHost? _launcher;
     private ClockHost? _clock;
     private PCustom.App.Info.InfoHost? _info;
+    private PCustom.App.Desk.DeskHost? _desk;
     private PCustom.App.Alarms.AlarmService? _alarms;
     private PCustom.App.Osd.OsdHost? _osd;
     private bool _exitRequested;
@@ -113,6 +114,10 @@ public partial class App : Application
         window.SettingsChanged += _info.Apply;
         _info.Apply();
 
+        _desk = new PCustom.App.Desk.DeskHost(settings, store);
+        window.SettingsChanged += _desk.Apply;
+        _desk.Apply();
+
         if (!Edition.Lite) ClaudeUsageReader.StartBackground();
 
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
@@ -155,6 +160,7 @@ public partial class App : Application
         _launcher?.Stop();
         _clock?.Stop();
         _info?.Stop();
+        _desk?.Stop();
         _alarms?.Stop();
         _osd?.Stop();
         _host?.StopAll();

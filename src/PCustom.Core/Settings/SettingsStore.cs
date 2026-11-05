@@ -48,6 +48,8 @@ public sealed class SettingsStore
                 s.Clock.Normalize();
                 s.Info ??= new();
                 s.Info.Normalize();
+                s.Desk ??= new();
+                s.Desk.Normalize();
                 s.Osd ??= new OsdSettings();
                 s.CollapsedSections ??= new List<string>();
                 s.Alarms ??= new List<PCustom.Core.Alarms.AlarmItem>();

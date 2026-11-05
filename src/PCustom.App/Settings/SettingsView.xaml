@@ -132,6 +132,34 @@
             </StackPanel>
         </Border>
 
+        <!-- Desktop boxes -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="BoxesHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="BoxesChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE8B7;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Cajas del escritorio"/>
+                </DockPanel>
+                <StackPanel x:Name="BoxesBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="DeskToggle" Content="Mostrar las cajas" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="Cada caja es una carpeta de verdad. Arrastra archivos dentro y fuera; doble clic abre; clic derecho da el menú de Windows. El título la mueve, la esquina la redimensiona, doble clic en el título la pliega. Con Ctrl sobre un archivo ves su vista previa."/>
+                    <WrapPanel Margin="0,0,0,6">
+                        <Button Style="{StaticResource LinkButton}" Content="Nueva caja" Click="OnNewBoxClick" Margin="0,0,14,0"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Mostrar una carpeta…" Click="OnMapFolderClick" Margin="0,0,14,0"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Ordenar el escritorio…" Click="OnOrganizeClick"/>
+                    </WrapPanel>
+                    <CheckBox x:Name="DeskHoverToggle" Content="Las cajas plegadas se abren al pasar el ratón" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Si no, se abren con un clic en el título. Agrupa cajas en pestañas desde el clic derecho del título; la rueda o Ctrl+Tab cambian de pestaña."/>
+                    <CheckBox x:Name="DeskAutoToggle" Content="Ordenar solos los archivos nuevos del escritorio" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Note}" Text="Esperan sin cambios" Margin="0,0,6,0"/>
+                        <Button x:Name="DeskDelayButton" Style="{StaticResource LinkButton}" Click="OnDelayClick"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- Info panel -->
         <Border Style="{StaticResource Block}">
             <StackPanel>
