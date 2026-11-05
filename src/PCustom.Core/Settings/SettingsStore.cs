@@ -53,6 +53,7 @@ public sealed class SettingsStore
                 s.Search ??= new();
                 s.Cards ??= new();
                 s.Cards.Normalize();
+                s.Updates ??= new();
                 s.Todos ??= new();
                 PCustom.Core.Tasks.TodoSchedule.Normalize(s.Todos);
                 s.Osd ??= new OsdSettings();

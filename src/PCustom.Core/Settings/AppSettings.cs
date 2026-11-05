@@ -44,6 +44,8 @@ public sealed class AppSettings
 
     public CardSettings Cards { get; set; } = new();
 
+    public PCustom.Core.Updates.UpdateSettings Updates { get; set; } = new();
+
     public OsdSettings Osd { get; set; } = new();
 
     /// <summary>Panel modules folded to their header (module ids).</summary>

@@ -22,6 +22,7 @@ public partial class App : Application
     private ClockHost? _clock;
     private PCustom.App.Info.InfoHost? _info;
     private PCustom.App.Desk.DeskHost? _desk;
+    private PCustom.App.Updates.Updater? _updater;
     private PCustom.App.Alarms.TodoService? _todos;
     private PCustom.App.Search.SearchHost? _search;
     private PCustom.App.Alarms.AlarmService? _alarms;
@@ -120,6 +121,9 @@ public partial class App : Application
         window.SettingsChanged += _desk.Apply;
         _desk.Apply();
 
+        _updater = new PCustom.App.Updates.Updater(settings, store);
+        _updater.Start();
+
         _search = new PCustom.App.Search.SearchHost(settings);
         window.SettingsChanged += _search.Apply;
         _search.Apply();
@@ -175,6 +179,8 @@ public partial class App : Application
         _todos?.Stop();
         _osd?.Stop();
         _host?.StopAll();
+        _updater?.Stop();
+        _updater?.InstallOnExit();
         Log.Info("exit");
         _singleInstance?.Dispose();
         base.OnExit(e);

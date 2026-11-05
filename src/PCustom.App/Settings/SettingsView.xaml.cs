@@ -25,6 +25,7 @@ public partial class SettingsView : UserControl
         _ = new PCustom.App.Shell.Collapsible("settings.boxes", BoxesHeader, BoxesBody, BoxesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.info", InfoHeader, InfoBody, InfoChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.cards", CardsHeader, CardsBody, CardsChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.updates", UpdatesHeader, UpdatesBody, UpdatesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.osd", OsdHeader, OsdBody, OsdChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.notices", NoticesHeader, NoticesBody, NoticesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.keys", KeysHeader, KeysBody, KeysChevron, startsFolded: true);
@@ -52,6 +53,16 @@ public partial class SettingsView : UserControl
         DeskHoverToggle.IsChecked = settings.Desk.CapsuleOpen == PCustom.Core.Desk.CapsuleOpen.Hover;
         DeskAutoToggle.IsChecked = settings.Desk.AutoOrganize;
         CardGlassToggle.IsChecked = settings.Cards.Glass;
+        UpdateAutoToggle.IsChecked = settings.Updates.Auto;
+        ShowUpdate();
+        Loaded += (_, _) =>
+        {
+            if (PCustom.App.Updates.Updater.Current is { } u) u.Changed += ShowUpdate;
+        };
+        Unloaded += (_, _) =>
+        {
+            if (PCustom.App.Updates.Updater.Current is { } u) u.Changed -= ShowUpdate;
+        };
         CardPanoramicToggle.IsChecked = settings.Cards.Panoramic;
         ShowDelay();
         ShowCards();
@@ -96,6 +107,7 @@ public partial class SettingsView : UserControl
         _settings.Desk.CapsuleOpen = DeskHoverToggle.IsChecked == true ? PCustom.Core.Desk.CapsuleOpen.Hover : PCustom.Core.Desk.CapsuleOpen.Click;
         _settings.Desk.AutoOrganize = DeskAutoToggle.IsChecked == true;
         _settings.Cards.Glass = CardGlassToggle.IsChecked == true;
+        _settings.Updates.Auto = UpdateAutoToggle.IsChecked == true;
         _settings.Cards.Panoramic = CardPanoramicToggle.IsChecked == true;
         _settings.Info.NetStats = InfoNetToggle.IsChecked == true;
         _settings.Dock.AppVolumeWheel = DockVolumeToggle.IsChecked == true;
@@ -255,6 +267,25 @@ public partial class SettingsView : UserControl
     }
 
     private void OnOrganizeClick(object sender, RoutedEventArgs e) => PCustom.App.Desk.DeskHost.Current?.OrganizeNow();
+
+    // ---- Updates ----
+
+    private void ShowUpdate()
+    {
+        var u = PCustom.App.Updates.Updater.Current;
+        var last = _settings.Updates.LastCheck is { } at ? $" Última comprobación: {at.ToLocalTime():d MMM HH:mm}." : "";
+        UpdateStatus.Text = u is null || u.Message.Length == 0
+            ? $"Versión instalada: {PCustom.App.Updates.Updater.InstalledText}.{last}"
+            : $"{u.Message}{(u.State == PCustom.App.Updates.UpdateState.Checking ? "" : last)}";
+        UpdateInstallButton.Visibility = u?.State == PCustom.App.Updates.UpdateState.Ready ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnUpdateCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (PCustom.App.Updates.Updater.Current is { } u) await u.CheckAsync(manual: true);
+    }
+
+    private void OnUpdateInstallClick(object sender, RoutedEventArgs e) => ((App)Application.Current).RequestExit("install update");
 
     // ---- Card look ----
 

@@ -12,7 +12,8 @@ internal sealed class SetupForm : Form
     private readonly Button _install;
     private bool _done;
 
-    public SetupForm()
+    /// <param name="update">Started by PCustom to update itself: installs at once and closes when done.</param>
+    public SetupForm(bool update = false)
     {
         Text = "Instalar PCustom";
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -49,6 +50,18 @@ internal sealed class SetupForm : Form
         };
         Controls.AddRange(new Control[] { title, about, _status, _bar, _install });
         AcceptButton = _install;
+        if (update)
+        {
+            Text = "Actualizar PCustom";
+            _status.Text = "Actualizando PCustom…";
+            Shown += async (_, _) =>
+            {
+                await Install();
+                if (!_done) return;
+                await Task.Delay(1500);
+                Close();
+            };
+        }
     }
 
     private async Task Install()

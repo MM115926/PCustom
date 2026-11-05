@@ -16,10 +16,10 @@ internal static class Program
     private const string PackageName = "PCustom";
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new SetupForm());
+        Application.Run(new SetupForm(update: args.Contains("--update")));
     }
 
     /// <summary>Runs the steps, reporting each one; the message is shown to the user on failure.</summary>

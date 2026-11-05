@@ -192,6 +192,26 @@
             </StackPanel>
         </Border>
 
+        <!-- Updates -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="UpdatesHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="UpdatesChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE895;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Actualizaciones"/>
+                </DockPanel>
+                <StackPanel x:Name="UpdatesBody" Style="{StaticResource BlockBody}">
+                    <CheckBox x:Name="UpdateAutoToggle" Content="Buscar versiones nuevas y descargarlas en segundo plano" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}" Text="La versión descargada se instala sola al cerrar PCustom; los ajustes se conservan."/>
+                    <TextBlock x:Name="UpdateStatus" Style="{StaticResource Note}" TextWrapping="Wrap"/>
+                    <WrapPanel Margin="0,0,0,6">
+                        <Button Style="{StaticResource LinkButton}" Content="Buscar ahora" Click="OnUpdateCheckClick" Margin="0,0,14,0"/>
+                        <Button x:Name="UpdateInstallButton" Style="{StaticResource LinkButton}" Content="Cerrar e instalar ahora" Click="OnUpdateInstallClick"/>
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- Info panel -->
         <Border Style="{StaticResource Block}">
             <StackPanel>
