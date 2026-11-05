@@ -212,6 +212,26 @@
             </StackPanel>
         </Border>
 
+        <!-- Settings backup -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="BackupHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="BackupChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE8F1;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Copia de los ajustes"/>
+                </DockPanel>
+                <StackPanel x:Name="BackupBody" Style="{StaticResource BlockBody}">
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap"
+                               Text="Cada día se guarda sola una copia (las últimas 14) en Documentos\PCustom\Copias de ajustes, que sobrevive aunque desinstales PCustom. Al importar, PCustom se reinicia con los ajustes del archivo; los de ahora quedan guardados en la misma carpeta."/>
+                    <WrapPanel Margin="0,0,0,6">
+                        <Button Style="{StaticResource LinkButton}" Content="Exportar…" Click="OnExportClick" Margin="0,0,14,0"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Importar…" Click="OnImportClick" Margin="0,0,14,0"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Abrir la carpeta de copias" Click="OnBackupFolderClick"/>
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- Info panel -->
         <Border Style="{StaticResource Block}">
             <StackPanel>

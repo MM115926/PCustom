@@ -23,6 +23,7 @@ public partial class App : Application
     private PCustom.App.Info.InfoHost? _info;
     private PCustom.App.Desk.DeskHost? _desk;
     private PCustom.App.Updates.Updater? _updater;
+    private string? _pendingImport;
     private PCustom.App.Alarms.TodoService? _todos;
     private PCustom.App.Search.SearchHost? _search;
     private PCustom.App.Alarms.AlarmService? _alarms;
@@ -90,6 +91,7 @@ public partial class App : Application
 
         var store = new SettingsStore(SettingsStore.DefaultPath);
         var settings = store.Load();
+        DailyBackup();
         Collapsible.Init(settings, store);
         _host = new ModuleHost(CreateModules());
         var window = new EdgeWindow(_host, store, settings);
@@ -146,6 +148,50 @@ public partial class App : Application
     /// thread and every window are still alive, then the app shuts down. Later calls are no-ops, so
     /// windows closed by the shutdown itself do not log a second request.
     /// </summary>
+    /// <summary>Replaces every setting with <paramref name="imported"/>: written once everything has stopped, then PCustom starts again.</summary>
+    internal void ImportSettings(AppSettings imported)
+    {
+        _pendingImport = SettingsStore.Serialize(imported);
+        RequestExit("import settings");
+    }
+
+    private static void DailyBackup()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(SettingsStore.DefaultPath)) return;
+            var file = SettingsBackup.Daily(SettingsBackup.DefaultFolder, System.IO.File.ReadAllText(SettingsStore.DefaultPath), DateTime.Now);
+            if (file is not null) Log.Info("settings: daily copy saved");
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Log.Error("settings: daily copy", ex);
+        }
+    }
+
+    // After every host has stopped (some save on the way out), so nothing writes over the imported file.
+    private void FinishImport()
+    {
+        if (_pendingImport is null) return;
+        try
+        {
+            if (System.IO.File.Exists(SettingsStore.DefaultPath))
+            {
+                var folder = SettingsBackup.DefaultFolder;
+                System.IO.Directory.CreateDirectory(folder);
+                System.IO.File.Copy(SettingsStore.DefaultPath, System.IO.Path.Combine(folder, $"antes de importar {DateTime.Now:yyyy-MM-dd HHmmss}.json"), overwrite: true);
+            }
+            System.IO.File.WriteAllText(SettingsStore.DefaultPath, _pendingImport);
+            Log.Info("settings: imported");
+            var family = global::Windows.ApplicationModel.Package.Current.Id.FamilyName;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{family}!App") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Error("settings: import", ex);
+        }
+    }
+
     internal void RequestExit(string reason)
     {
         if (_exitRequested) return;
@@ -183,6 +229,7 @@ public partial class App : Application
         _updater?.InstallOnExit();
         Log.Info("exit");
         _singleInstance?.Dispose();
+        FinishImport();
         base.OnExit(e);
     }
 }

@@ -26,6 +26,7 @@ public partial class SettingsView : UserControl
         _ = new PCustom.App.Shell.Collapsible("settings.info", InfoHeader, InfoBody, InfoChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.cards", CardsHeader, CardsBody, CardsChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.updates", UpdatesHeader, UpdatesBody, UpdatesChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.backup", BackupHeader, BackupBody, BackupChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.osd", OsdHeader, OsdBody, OsdChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.notices", NoticesHeader, NoticesBody, NoticesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.keys", KeysHeader, KeysBody, KeysChevron, startsFolded: true);
@@ -267,6 +268,73 @@ public partial class SettingsView : UserControl
     }
 
     private void OnOrganizeClick(object sender, RoutedEventArgs e) => PCustom.App.Desk.DeskHost.Current?.OrganizeNow();
+
+    // ---- Settings backup ----
+
+    private void OnExportClick(object sender, RoutedEventArgs e)
+    {
+        var folder = SettingsBackup.DefaultFolder;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Exportar los ajustes de PCustom", Filter = "Ajustes de PCustom|*.json", DefaultExt = ".json",
+            FileName = $"PCustom ajustes {DateTime.Now:yyyy-MM-dd}.json",
+        };
+        try
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            dialog.InitialDirectory = folder;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+        }
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            System.IO.File.WriteAllText(dialog.FileName, SettingsStore.Serialize(_settings));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"No se pudo guardar: {ex.Message}", "PCustom");
+        }
+    }
+
+    private void OnImportClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Importar ajustes de PCustom", Filter = "Ajustes de PCustom|*.json|Todos los archivos|*.*" };
+        if (System.IO.Directory.Exists(SettingsBackup.DefaultFolder)) dialog.InitialDirectory = SettingsBackup.DefaultFolder;
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        AppSettings? imported;
+        try
+        {
+            imported = SettingsBackup.Read(dialog.FileName);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"No se pudo leer: {ex.Message}", "PCustom");
+            return;
+        }
+        if (imported is null)
+        {
+            MessageBox.Show("Ese archivo no es una copia de los ajustes de PCustom.", "PCustom");
+            return;
+        }
+        var answer = MessageBox.Show("PCustom se cerrará y volverá a abrirse con los ajustes de ese archivo. Los de ahora quedan guardados en la carpeta de copias.\n\n¿Importar?",
+            "PCustom", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.OK) ((App)Application.Current).ImportSettings(imported);
+    }
+
+    private void OnBackupFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(SettingsBackup.DefaultFolder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SettingsBackup.DefaultFolder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show($"No se pudo abrir la carpeta: {ex.Message}", "PCustom");
+        }
+    }
 
     // ---- Updates ----
 

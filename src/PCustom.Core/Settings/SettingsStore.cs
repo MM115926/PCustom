@@ -34,6 +34,21 @@ public sealed class SettingsStore
             return new AppSettings();
         }
 
+        if (Parse(json) is { } loaded) return loaded;
+        // Corrupt: keep it aside for the user, then start again from defaults.
+        try
+        {
+            File.Copy(_path, _path + $".corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.json", overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return SaveDefaults();
+    }
+
+    /// <summary>Settings read from JSON and repaired, or null when it is not a PCustom settings file.</summary>
+    public static AppSettings? Parse(string json)
+    {
         try
         {
             var s = JsonSerializer.Deserialize<AppSettings>(json, Options);
@@ -65,10 +80,11 @@ public sealed class SettingsStore
         }
         catch (JsonException)
         {
-            // Corrupt: fall through and replace it with defaults.
         }
-        return SaveDefaults();
+        return null;
     }
+
+    public static string Serialize(AppSettings settings) => JsonSerializer.Serialize(settings, Options);
 
     private AppSettings SaveDefaults()
     {
@@ -88,7 +104,7 @@ public sealed class SettingsStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
+        File.WriteAllText(tmp, Serialize(settings));
         File.Move(tmp, _path, overwrite: true);
     }
 }
