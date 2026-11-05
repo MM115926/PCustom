@@ -24,6 +24,7 @@ public partial class SettingsView : UserControl
         _ = new PCustom.App.Shell.Collapsible("settings.desktop", DesktopHeader, DesktopBody, DesktopChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.boxes", BoxesHeader, BoxesBody, BoxesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.info", InfoHeader, InfoBody, InfoChevron, startsFolded: true);
+        _ = new PCustom.App.Shell.Collapsible("settings.cards", CardsHeader, CardsBody, CardsChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.osd", OsdHeader, OsdBody, OsdChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.notices", NoticesHeader, NoticesBody, NoticesChevron, startsFolded: true);
         _ = new PCustom.App.Shell.Collapsible("settings.keys", KeysHeader, KeysBody, KeysChevron, startsFolded: true);
@@ -50,7 +51,10 @@ public partial class SettingsView : UserControl
         DeskToggle.IsChecked = settings.Desk.Enabled;
         DeskHoverToggle.IsChecked = settings.Desk.CapsuleOpen == PCustom.Core.Desk.CapsuleOpen.Hover;
         DeskAutoToggle.IsChecked = settings.Desk.AutoOrganize;
+        CardGlassToggle.IsChecked = settings.Cards.Glass;
+        CardPanoramicToggle.IsChecked = settings.Cards.Panoramic;
         ShowDelay();
+        ShowCards();
         InfoNetToggle.IsChecked = settings.Info.NetStats;
         DockVolumeToggle.IsChecked = settings.Dock.AppVolumeWheel;
         InfoWeatherToggle.IsChecked = settings.Info.Weather;
@@ -91,6 +95,8 @@ public partial class SettingsView : UserControl
         _settings.Desk.Enabled = DeskToggle.IsChecked == true;
         _settings.Desk.CapsuleOpen = DeskHoverToggle.IsChecked == true ? PCustom.Core.Desk.CapsuleOpen.Hover : PCustom.Core.Desk.CapsuleOpen.Click;
         _settings.Desk.AutoOrganize = DeskAutoToggle.IsChecked == true;
+        _settings.Cards.Glass = CardGlassToggle.IsChecked == true;
+        _settings.Cards.Panoramic = CardPanoramicToggle.IsChecked == true;
         _settings.Info.NetStats = InfoNetToggle.IsChecked == true;
         _settings.Dock.AppVolumeWheel = DockVolumeToggle.IsChecked == true;
         _settings.Info.Weather = InfoWeatherToggle.IsChecked == true;
@@ -249,6 +255,73 @@ public partial class SettingsView : UserControl
     }
 
     private void OnOrganizeClick(object sender, RoutedEventArgs e) => PCustom.App.Desk.DeskHost.Current?.OrganizeNow();
+
+    // ---- Card look ----
+
+    private static readonly double[] CardOpacities = { 0.3, 0.5, 0.72, 0.9, 1 };
+    private static readonly string[] CornerNames = { "Rectas", "Suaves", "Normales", "Redondas", "Muy redondas" };
+
+    private void ShowCards()
+    {
+        var cards = _settings.Cards;
+        CardOpacityButton.Content = $"{Math.Round(cards.Opacity * 100)} %";
+        var corner = Array.IndexOf(CardSettings.Corners, cards.Corner);
+        CardCornerButton.Content = corner >= 0 ? CornerNames[corner] : $"{cards.Corner} px";
+        CardImageButton.Content = cards.Image is null ? "Elegir imagen…" : System.IO.Path.GetFileName(cards.Image);
+        CardImageClear.Visibility = cards.Image is null ? Visibility.Collapsed : Visibility.Visible;
+        CardTints.Children.Clear();
+        foreach (var tint in CardSettings.Tints)
+        {
+            var (r, g, b) = CardSettings.ParseTint(tint)!.Value;
+            var chosen = string.Equals(tint, cards.Tint, StringComparison.OrdinalIgnoreCase);
+            var swatch = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 8, 0), Cursor = System.Windows.Input.Cursors.Hand,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b)),
+                BorderThickness = new Thickness(chosen ? 2 : 1),
+                BorderBrush = chosen ? (System.Windows.Media.Brush)FindResource("TextPrimary") : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)),
+                ToolTip = tint,
+            };
+            swatch.MouseLeftButtonUp += (_, _) =>
+            {
+                _settings.Cards.Tint = tint;
+                ShowCards();
+                _onChanged();
+            };
+            CardTints.Children.Add(swatch);
+        }
+    }
+
+    private void OnCardOpacityClick(object sender, RoutedEventArgs e)
+    {
+        var now = _settings.Cards.Opacity;
+        _settings.Cards.Opacity = CardOpacities.FirstOrDefault(o => o > now + 0.001, CardOpacities[0]);
+        ShowCards();
+        _onChanged();
+    }
+
+    private void OnCardCornerClick(object sender, RoutedEventArgs e)
+    {
+        var now = _settings.Cards.Corner;
+        _settings.Cards.Corner = CardSettings.Corners.FirstOrDefault(c => c > now, CardSettings.Corners[0]);
+        ShowCards();
+        _onChanged();
+    }
+
+    private void OnCardImageClick(object sender, RoutedEventArgs e)
+    {
+        if (PCustom.App.Shell.CardLook.ChoosePicture(Window.GetWindow(this)) is not { } picture) return;
+        _settings.Cards.Image = picture;
+        ShowCards();
+        _onChanged();
+    }
+
+    private void OnCardImageClearClick(object sender, RoutedEventArgs e)
+    {
+        _settings.Cards.Image = null;
+        ShowCards();
+        _onChanged();
+    }
 
     private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).RequestExit("settings menu");
 }

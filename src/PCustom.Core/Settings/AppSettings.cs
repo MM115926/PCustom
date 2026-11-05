@@ -42,6 +42,8 @@ public sealed class AppSettings
 
     public PCustom.Core.Search.SearchSettings Search { get; set; } = new();
 
+    public CardSettings Cards { get; set; } = new();
+
     public OsdSettings Osd { get; set; } = new();
 
     /// <summary>Panel modules folded to their header (module ids).</summary>

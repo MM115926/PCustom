@@ -22,7 +22,7 @@ internal sealed class ClockHost
         var on = _settings.Clock.Enabled;
         if (on && _window is null)
         {
-            _window = new ClockWindow(_settings.Clock, Save);
+            _window = new ClockWindow(_settings.Clock, _settings.Cards, Save);
             _window.Show();
             Log.Info("clock: on");
         }
@@ -31,6 +31,7 @@ internal sealed class ClockHost
             Stop();
             Log.Info("clock: off");
         }
+        _window?.ApplyLook();
     }
 
     public void Stop()

@@ -33,6 +33,8 @@ internal sealed class DeskHost
 
     public DeskSettings Desk => _settings.Desk;
 
+    public CardSettings Cards => _settings.Cards;
+
     public static string DesktopFolder => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
     /// <summary>Where the boxes PCustom makes keep their files.</summary>

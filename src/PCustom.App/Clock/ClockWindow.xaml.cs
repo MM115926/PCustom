@@ -37,15 +37,15 @@ public partial class ClockWindow : Window
     private const double NearMarginDip = 24;
     private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(180);
     private static readonly Duration HoverDuration = TimeSpan.FromMilliseconds(120);
-    private static readonly Color CardTint = Color.FromRgb(0x20, 0x20, 0x24);
     private static readonly Brush TextBrush = Frozen(Color.FromRgb(0xF3, 0xF3, 0xF3));
 
     private readonly ClockSettings _settings;
+    private readonly CardSettings _cards;
     private readonly Action _save;
     private readonly FontFamily _font = ResolveFont();
     private readonly DispatcherTimer _tick = new(DispatcherPriority.Render);
     private readonly DispatcherTimer _fullscreenTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
-    private readonly SolidColorBrush _fill = new(CardTint);
+    private readonly SolidColorBrush _fill = new();
     private readonly List<TextBlock> _cells = new();
     private readonly DispatcherTimer _proximity = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private bool _faded;
@@ -58,10 +58,16 @@ public partial class ClockWindow : Window
     private Native.POINT _pressCursor;
     private Native.RECT _pressRect;
 
-    internal ClockWindow(ClockSettings settings, Action save)
+    internal ClockWindow(ClockSettings settings, CardSettings cards, Action save)
     {
         InitializeComponent();
         _settings = settings;
+        _cards = cards;
+        Card.SizeChanged += (_, _) => ApplyLook();
+        LocationChanged += (_, _) =>
+        {
+            if (_cards.Panoramic && _cards.Image is not null) ApplyLook();
+        };
         _save = save;
         Card.Background = _fill;
         ApplyOpacity();
@@ -160,7 +166,7 @@ public partial class ClockWindow : Window
             _cells.Add(cell);
             Cells.Children.Add(cell);
         }
-        Card.CornerRadius = new CornerRadius(Math.Round(size * 0.35));
+        Card.CornerRadius = new CornerRadius(Math.Round(size * 0.35 * _cards.Corner / 9));
         ShowDeviceUse();
         Card.Padding = new Thickness(Math.Round(size * 0.5), Math.Round(size * 0.15),
             Math.Round(size * 0.5), Math.Round(size * 0.2));
@@ -392,6 +398,7 @@ public partial class ClockWindow : Window
     {
         if (faded == _faded) return;
         _faded = faded;
+        UpdateGlass();
         var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE,
             (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
@@ -502,17 +509,30 @@ public partial class ClockWindow : Window
     // reaching full strength at half the card's opacity.
     private double DigitsOpacity => Math.Clamp(_settings.Opacity * 2, 0.35, 1);
 
-    private Color IdleFill() => Color.FromArgb((byte)Math.Round(_settings.Opacity * 255), CardTint.R, CardTint.G, CardTint.B);
+    private Color IdleFill() => CardLook.Tint(_cards, _settings.Opacity);
 
-    private Color HoverFill() =>
-        Color.FromArgb((byte)Math.Min(255, Math.Round(_settings.Opacity * 255) + 0x33), CardTint.R, CardTint.G, CardTint.B);
+    private Color HoverFill() => CardLook.Tint(_cards, _settings.Opacity + 0.2);
+
+    /// <summary>Follows the card settings: tint, corners, picture, glass.</summary>
+    public void ApplyLook()
+    {
+        Card.CornerRadius = new CornerRadius(Math.Round(_settings.Size * 0.35 * _cards.Corner / 9));
+        ApplyOpacity();
+    }
+
+    // The frosted glass goes with the card: off while the clock fades away from the pointer.
+    private void UpdateGlass() =>
+        CardLook.Glass(_hwnd, _cards.Glass && !_faded && !_fullscreenHidden, CardLook.PixelBounds(Card),
+            Card.CornerRadius.TopLeft * CardLook.Scale(Card));
 
     private void ApplyOpacity()
     {
         _fill.BeginAnimation(SolidColorBrush.ColorProperty, null);
         _fill.Color = Card.IsMouseOver ? HoverFill() : IdleFill();
+        Card.Background = _cards.Image is null ? _fill : CardLook.Fill(_cards, _settings.Opacity, null, Card);
         Root.BeginAnimation(OpacityProperty, null);
         Root.Opacity = _faded ? 0 : DigitsOpacity;
+        UpdateGlass();
     }
 
     private void AnimateFill(Color to) =>

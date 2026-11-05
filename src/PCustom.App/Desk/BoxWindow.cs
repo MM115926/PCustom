@@ -112,7 +112,11 @@ internal sealed class BoxWindow : Window
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Child = layout, ClipToBounds = true,
         };
         Content = _card;
-        DeskLook.Apply(_card, leader);
+        _card.SizeChanged += (_, _) => ApplyLook();
+        LocationChanged += (_, _) =>
+        {
+            if (_host.Cards.Panoramic && _host.Cards.Image is not null && Active.Image is null) ApplyLook();
+        };
 
         _titleBar.MouseLeftButtonDown += OnTitleDown;
         _titleBar.MouseRightButtonUp += (_, e) =>
@@ -191,7 +195,7 @@ internal sealed class BoxWindow : Window
     public void Refresh()
     {
         if (_hwnd == IntPtr.Zero) return;
-        DeskLook.Apply(_card, _leader);
+        ApplyLook();
         RenderTabs();
         OpenFolder(Active.Folder);
         ApplyFold();
@@ -600,6 +604,21 @@ internal sealed class BoxWindow : Window
             icons.Items.Add(choice);
         }
         menu.Items.Add(icons);
+        var active = Active;
+        menu.Items.Add(Item("Imagen de fondo…", () =>
+        {
+            if (PCustom.App.Shell.CardLook.ChoosePicture(null) is not { } picture) return;
+            active.Image = picture;
+            _host.Save();
+            ApplyLook();
+        }));
+        if (active.Image is not null)
+            menu.Items.Add(Item("Quitar la imagen de fondo", () =>
+            {
+                active.Image = null;
+                _host.Save();
+                ApplyLook();
+            }));
         var others = BoxGroups.Leaders(boxes).Where(b => b.Id != _leader.Id).ToList();
         if (others.Count > 0)
         {
@@ -730,6 +749,11 @@ internal sealed class BoxWindow : Window
         Width = folded ? Math.Min(_leader.Width, Math.Max(150, _tabs.DesiredSize.Width + 70)) : _leader.Width;
         Height = folded ? TitleHeight + 2 : _leader.Height;
         if (folded) _preview.Dismiss();
+    }
+
+    private void ApplyLook()
+    {
+        if (_hwnd != IntPtr.Zero) DeskLook.Apply(_card, Active, _host.Cards, _hwnd);
     }
 
     private void Place()

@@ -92,6 +92,9 @@ public sealed class BoxSettings
 
     public double IconSize { get; set; } = 48;
 
+    /// <summary>This box's own background picture (instead of the one for every card).</summary>
+    public string? Image { get; set; }
+
     public void Normalize()
     {
         Title = string.IsNullOrWhiteSpace(Title) ? "Caja" : Title.Trim();

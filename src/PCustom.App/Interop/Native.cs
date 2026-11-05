@@ -116,6 +116,9 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
 
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int index);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct FILETIME
     {

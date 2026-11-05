@@ -32,11 +32,11 @@ internal sealed class InfoWindow : Window
     private const long WsExTransparent = 0x00000020;
     private const double NearMarginDip = 24;
     private static readonly Duration FadeDuration = TimeSpan.FromMilliseconds(180);
-    private static readonly Color CardTint = Color.FromRgb(0x20, 0x20, 0x24);
 
     private readonly InfoSettings _settings;
+    private readonly CardSettings _cards;
     private readonly Action _save;
-    private readonly SolidColorBrush _fill = new(CardTint);
+    private readonly SolidColorBrush _fill = new();
     private readonly Border _card;
     private readonly StackPanel _root;
     private readonly ScaleTransform _scale = new(1, 1);
@@ -64,9 +64,10 @@ internal sealed class InfoWindow : Window
     private string? _detail;
     private FrameworkElement? _detailOver;
 
-    public InfoWindow(InfoSettings settings, Action save)
+    public InfoWindow(InfoSettings settings, CardSettings cards, Action save)
     {
         _settings = settings;
+        _cards = cards;
         _save = save;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -128,6 +129,11 @@ internal sealed class InfoWindow : Window
         NetStats.Changed += Render;
         WeatherNow.Changed += Render;
         SizeChanged += (_, _) => Dispatcher.InvokeAsync(Place, DispatcherPriority.Background);
+        _card.SizeChanged += (_, _) => ApplyLook();
+        LocationChanged += (_, _) =>
+        {
+            if (_cards.Panoramic && _cards.Image is not null) ApplyLook();
+        };
         ApplyLook();
         Render();
     }
@@ -258,6 +264,7 @@ internal sealed class InfoWindow : Window
         if (faded == _faded) return;
         _faded = faded;
         if (faded) EndDetail();
+        UpdateGlass();
         var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, (IntPtr)(faded ? ex | WsExTransparent : ex & ~WsExTransparent));
         _root.BeginAnimation(OpacityProperty, new DoubleAnimation(faded ? 0 : ContentOpacity, FadeDuration)
@@ -274,10 +281,18 @@ internal sealed class InfoWindow : Window
     private void ApplyLook()
     {
         _scale.ScaleX = _scale.ScaleY = _settings.Scale;
-        _fill.Color = Color.FromArgb((byte)Math.Round(_settings.Opacity * 255), CardTint.R, CardTint.G, CardTint.B);
+        _fill.Color = CardLook.Tint(_cards, _settings.Opacity);
+        _card.Background = _cards.Image is null ? _fill : CardLook.Fill(_cards, _settings.Opacity, null, _card);
+        _card.CornerRadius = new CornerRadius(Math.Round(_cards.Corner * 10 / 9));
         _root.BeginAnimation(OpacityProperty, null);
         _root.Opacity = _faded ? 0 : ContentOpacity;
+        UpdateGlass();
     }
+
+    // The frosted glass goes with the card: off while the card fades away from the pointer.
+    private void UpdateGlass() =>
+        CardLook.Glass(_hwnd, _cards.Glass && !_faded, CardLook.PixelBounds(_card),
+            _card.CornerRadius.TopLeft * _settings.Scale * CardLook.Scale(_card));
 
     private void Place()
     {

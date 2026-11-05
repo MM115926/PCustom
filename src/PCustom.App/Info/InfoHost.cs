@@ -31,7 +31,7 @@ internal sealed class InfoHost
         WeatherNow.SetEnabled(on && Info.Weather);
         if (on && _window is null)
         {
-            _window = new InfoWindow(Info, Save);
+            _window = new InfoWindow(Info, _settings.Cards, Save);
             _window.Show();
             Log.Info("info: on");
         }

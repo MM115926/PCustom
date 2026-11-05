@@ -160,6 +160,38 @@
             </StackPanel>
         </Border>
 
+        <!-- Card look -->
+        <Border Style="{StaticResource Block}">
+            <StackPanel>
+                <DockPanel x:Name="CardsHeader" Style="{StaticResource BlockHeader}">
+                    <TextBlock x:Name="CardsChevron" Style="{StaticResource BlockChevron}"/>
+                    <TextBlock Style="{StaticResource BlockIcon}" Text="&#xE790;"/>
+                    <TextBlock Style="{StaticResource BlockTitle}" Text="Aspecto de las tarjetas"/>
+                </DockPanel>
+                <StackPanel x:Name="CardsBody" Style="{StaticResource BlockBody}">
+                    <TextBlock Style="{StaticResource Note}" Text="Para las cajas, el reloj y el panel de información."/>
+                    <CheckBox x:Name="CardGlassToggle" Content="Cristal esmerilado: lo que hay detrás se ve difuminado" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Note}" Text="Opacidad de las cajas" Margin="0,0,6,0"/>
+                        <Button x:Name="CardOpacityButton" Style="{StaticResource LinkButton}" Click="OnCardOpacityClick"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Note}" Text="Esquinas" Margin="0,0,6,0"/>
+                        <Button x:Name="CardCornerButton" Style="{StaticResource LinkButton}" Click="OnCardCornerClick"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Note}" Text="Color"/>
+                    <WrapPanel x:Name="CardTints" Margin="0,2,0,8"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Note}" Text="Imagen de fondo" Margin="0,0,6,0"/>
+                        <Button x:Name="CardImageButton" Style="{StaticResource LinkButton}" Click="OnCardImageClick" Margin="0,0,14,0"/>
+                        <Button x:Name="CardImageClear" Style="{StaticResource LinkButton}" Content="Quitar" Click="OnCardImageClearClick"/>
+                    </StackPanel>
+                    <CheckBox x:Name="CardPanoramicToggle" Content="Una sola imagen panorámica repartida entre todas las tarjetas" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Cada caja puede tener su propia imagen desde el clic derecho de su título."/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- Info panel -->
         <Border Style="{StaticResource Block}">
             <StackPanel>
