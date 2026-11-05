@@ -214,7 +214,7 @@
                     <CheckBox x:Name="OsdBatteryToggle" Content="Batería y cargador" Click="OnChanged"/>
                     <CheckBox x:Name="OsdDevicesToggle" Content="Bluetooth y USB" Click="OnChanged"/>
                     <CheckBox x:Name="OsdNetworkToggle" Content="Wi-Fi e internet" Click="OnChanged"/>
-                    <CheckBox x:Name="OsdSongToggle" Content="Canción nueva de Spotify" Click="OnChanged"/>
+                    <CheckBox x:Name="OsdSongToggle" Content="Canción nueva (Spotify, el navegador u otro reproductor)" Click="OnChanged"/>
                     <CheckBox x:Name="OsdDownloadsToggle" Content="Descarga terminada" Click="OnChanged"/>
                     <CheckBox x:Name="OsdDiskToggle" Content="Poco espacio en el disco" Click="OnChanged"/>
                     <CheckBox x:Name="OsdEyesToggle" Content="Descanso de la vista cada 20 minutos" Click="OnChanged"/>

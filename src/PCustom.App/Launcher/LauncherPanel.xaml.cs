@@ -90,6 +90,7 @@ public partial class LauncherPanel : Window
         AlarmsRow.MouseEnter += (_, _) => ShowCategory(AlarmsRow);
         NoteRow.MouseEnter += (_, _) => ShowCategory(NoteRow);
         ChronoRow.MouseEnter += (_, _) => ShowCategory(ChronoRow);
+        TasksRow.MouseEnter += (_, _) => ShowCategory(TasksRow);
         _chronoTick.Tick += (_, _) => RenderChronoTime();
         ChronoClock.Changed += ShowChronoRow;
         _noteSave.Tick += (_, _) =>
@@ -165,6 +166,7 @@ public partial class LauncherPanel : Window
         _keys.Start();
         WireAlarms();
         RenderAlarmsRow();
+        WireTodos();
         RefreshUsage();
     }
 
@@ -421,14 +423,16 @@ public partial class LauncherPanel : Window
         var alarms = row == AlarmsRow;
         var note = row == NoteRow;
         var chrono = row == ChronoRow;
-        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Spotify" : projects ? "Proyectos"
-            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : note ? "Nota rápida" : chrono ? "Cronómetro" : "Apps más usadas";
+        var tasks = row == TasksRow;
+        SubHeader.Text = claude ? "Sesiones de Claude" : spotify ? "Música" : projects ? "Proyectos"
+            : usage ? "Uso de Claude Code" : screen ? "Tiempo de pantalla" : crypto ? "Cripto · últimas 24 h" : alarms ? "Alarmas y temporizadores" : note ? "Nota rápida" : chrono ? "Cronómetro" : tasks ? "Tareas" : "Apps más usadas";
         UsagePanel.Visibility = usage ? Visibility.Visible : Visibility.Collapsed;
         ScreenPanel.Visibility = screen ? Visibility.Visible : Visibility.Collapsed;
         CryptoPanel.Visibility = crypto ? Visibility.Visible : Visibility.Collapsed;
         AlarmsPanel.Visibility = alarms ? Visibility.Visible : Visibility.Collapsed;
         NotePanel.Visibility = note ? Visibility.Visible : Visibility.Collapsed;
         ChronoPanel.Visibility = chrono ? Visibility.Visible : Visibility.Collapsed;
+        TasksPanel.Visibility = tasks ? Visibility.Visible : Visibility.Collapsed;
         SessionsPanel.Visibility = claude ? Visibility.Visible : Visibility.Collapsed;
         SpotifyPanel.Visibility = spotify ? Visibility.Visible : Visibility.Collapsed;
         ProjectsPanel.Visibility = projects ? Visibility.Visible : Visibility.Collapsed;
@@ -444,6 +448,7 @@ public partial class LauncherPanel : Window
         else if (alarms) ShowAlarms();
         else if (note) ShowNote();
         else if (chrono) RenderChrono();
+        else if (tasks) ShowTasks();
         else RenderApps();
         if (!crypto) _crypto?.Stop();
 
@@ -467,6 +472,7 @@ public partial class LauncherPanel : Window
         AlarmsRow.Background = row == AlarmsRow ? SelectedFill : Brushes.Transparent;
         NoteRow.Background = row == NoteRow ? SelectedFill : Brushes.Transparent;
         ChronoRow.Background = row == ChronoRow ? SelectedFill : Brushes.Transparent;
+        TasksRow.Background = row == TasksRow ? SelectedFill : Brushes.Transparent;
     }
 
     // ---- Stopwatch ----
@@ -665,6 +671,8 @@ public partial class LauncherPanel : Window
         _songToast.Present(state.Title, state.Artist, state.Cover, status);
     }
 
+    private static readonly Brush SpotifyGreen = new SolidColorBrush(Color.FromRgb(0x1D, 0xB9, 0x54));
+
     private void RenderSpotify()
     {
         var state = _spotify.State;
@@ -673,7 +681,9 @@ public partial class LauncherPanel : Window
         if (state is null) return;
         SpotifyTitle.Text = state.Title;
         SpotifyTitle.ToolTip = state.Title;
-        SpotifyArtist.Text = state.Artist;
+        SpotifyArtist.Text = state.Source is "Spotify" or "" ? state.Artist
+            : state.Artist.Length == 0 ? state.Source : $"{state.Artist} · {state.Source}";
+        SpotifyFill.Background = state.Ambient is { } ambient ? new SolidColorBrush(ambient) : SpotifyGreen;
         SpotifyCover.Source = state.Cover;
         SpotifyPlay.Content = state.IsPlaying ? PauseGlyph : PlayGlyph;
         SpotifyPlay.ToolTip = state.IsPlaying ? "Pausar" : "Reproducir";

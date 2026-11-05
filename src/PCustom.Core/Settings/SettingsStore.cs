@@ -50,6 +50,8 @@ public sealed class SettingsStore
                 s.Info.Normalize();
                 s.Desk ??= new();
                 s.Desk.Normalize();
+                s.Todos ??= new();
+                PCustom.Core.Tasks.TodoSchedule.Normalize(s.Todos);
                 s.Osd ??= new OsdSettings();
                 s.CollapsedSections ??= new List<string>();
                 s.Alarms ??= new List<PCustom.Core.Alarms.AlarmItem>();

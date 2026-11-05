@@ -48,6 +48,9 @@ public sealed class AppSettings
     /// <summary>Alarms and timers, kept across restarts.</summary>
     public List<PCustom.Core.Alarms.AlarmItem> Alarms { get; set; } = new();
 
+    /// <summary>The task list.</summary>
+    public List<PCustom.Core.Tasks.TodoItem> Todos { get; set; } = new();
+
     public bool IsModuleEnabled(string id) =>
         Modules.TryGetValue(id, out var on) ? on : id is "whatsapp" or "instagram" or "claude" or "pcstats";
 }

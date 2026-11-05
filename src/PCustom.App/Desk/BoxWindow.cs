@@ -792,6 +792,7 @@ internal sealed class BoxWindow : Window
             _debugPreview = true;
             return;
         }
+        if (DebugFlags.Consume($"desk-snap-{_leader.Id}")) DebugSnap.Save(_card, $"box-{_leader.Id}");
         if (DebugFlags.Consume($"desk-preview-hide-{_leader.Id}"))
         {
             _debugPreview = false;

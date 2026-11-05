@@ -22,6 +22,7 @@ public partial class App : Application
     private ClockHost? _clock;
     private PCustom.App.Info.InfoHost? _info;
     private PCustom.App.Desk.DeskHost? _desk;
+    private PCustom.App.Alarms.TodoService? _todos;
     private PCustom.App.Alarms.AlarmService? _alarms;
     private PCustom.App.Osd.OsdHost? _osd;
     private bool _exitRequested;
@@ -123,6 +124,9 @@ public partial class App : Application
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
         _alarms.Start();
 
+        _todos = new PCustom.App.Alarms.TodoService(settings, store);
+        _todos.Start();
+
         _osd = new PCustom.App.Osd.OsdHost(Dispatcher, settings);
         window.SettingsChanged += _osd.Apply;
         _osd.Start();
@@ -162,6 +166,7 @@ public partial class App : Application
         _info?.Stop();
         _desk?.Stop();
         _alarms?.Stop();
+        _todos?.Stop();
         _osd?.Stop();
         _host?.StopAll();
         Log.Info("exit");

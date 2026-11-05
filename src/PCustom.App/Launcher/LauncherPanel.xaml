@@ -108,7 +108,7 @@
                                    FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                    Width="22" VerticalAlignment="Center"/>
-                        <TextBlock Text="Spotify" VerticalAlignment="Center"/>
+                        <TextBlock Text="Música" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
                 <Button x:Name="CryptoRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
@@ -127,6 +127,16 @@
                         <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                    Width="22" VerticalAlignment="Center"/>
                         <TextBlock x:Name="AlarmsRowText" Text="Alarmas" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+
+                <Button x:Name="TasksRow" Style="{StaticResource CategoryRow}" Click="OnCategoryClick">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" Opacity="0.6" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE73A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                   Width="22" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TasksRowText" Text="Tareas" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Button>
 
@@ -440,6 +450,8 @@
                                Text="Haz clic para escribir; se guarda sola."/>
                 </StackPanel>
 
+                <StackPanel x:Name="TasksPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="280"/>
+
                 <StackPanel x:Name="AlarmsPanel" Visibility="Collapsed" Margin="6,0,6,4" Width="250">
                     <StackPanel x:Name="AlarmListView">
                         <TextBlock x:Name="AlarmsEmpty" Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
@@ -538,7 +550,7 @@
                 <StackPanel x:Name="SpotifyPanel" Visibility="Collapsed" Margin="6,0,6,4">
                     <StackPanel x:Name="SpotifyIdle">
                         <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap" Margin="0,2,0,6"
-                                   Text="Spotify no está sonando."/>
+                                   Text="No suena nada ahora mismo."/>
                         <Button Style="{StaticResource LinkButton}" Content="Abrir Spotify" HorizontalAlignment="Left"
                                 Click="OnOpenSpotifyClick"/>
                     </StackPanel>

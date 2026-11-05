@@ -304,6 +304,15 @@ public partial class LauncherWindow : Window
     private void UpdateFullscreen()
     {
         if (_hwnd == IntPtr.Zero) return;
+        // Agent checks without the pointer: open the menu on a category, or close it.
+        foreach (var what in new[] { "tasks", "tasks-open", "music" })
+        {
+            if (!PCustom.App.Diagnostics.DebugFlags.Consume($"launcher-{what}")) continue;
+            _panel.Open(SquareRect());
+            _panel.DebugCategory(what);
+        }
+        if (PCustom.App.Diagnostics.DebugFlags.Consume("launcher-hide")) _panel.HideMenu();
+        if (PCustom.App.Diagnostics.DebugFlags.Consume("launcher-snap")) PCustom.App.Diagnostics.DebugSnap.Save((FrameworkElement)_panel.Content, "launcher");
         Native.SHQueryUserNotificationState(out var state);
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
         Native.GetMonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST), ref info);
