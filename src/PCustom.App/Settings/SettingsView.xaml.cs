@@ -61,6 +61,7 @@ public partial class SettingsView : UserControl
         OsdDownloadsToggle.IsChecked = settings.Osd.Downloads;
         OsdDiskToggle.IsChecked = settings.Osd.DiskSpace;
         OsdTopmostToggle.IsChecked = settings.Osd.TopmostHotkey;
+        SearchToggle.IsChecked = settings.Search.Enabled;
         ShowKeys();
         Unloaded += (_, _) => _recorder.Cancel();
         LauncherToggle.IsChecked = settings.Launcher.Enabled;
@@ -100,6 +101,7 @@ public partial class SettingsView : UserControl
         _settings.Osd.Downloads = OsdDownloadsToggle.IsChecked == true;
         _settings.Osd.DiskSpace = OsdDiskToggle.IsChecked == true;
         _settings.Osd.TopmostHotkey = OsdTopmostToggle.IsChecked == true;
+        _settings.Search.Enabled = SearchToggle.IsChecked == true;
         _settings.Launcher.Enabled = LauncherToggle.IsChecked == true;
         _settings.Clock.Enabled = ClockToggle.IsChecked == true;
         _settings.Osd.Volume = OsdVolumeToggle.IsChecked == true;
@@ -128,6 +130,8 @@ public partial class SettingsView : UserControl
             PCustom.App.Osd.ShellMessages.MicHotkeyName, PCustom.App.Osd.ShellMessages.MicHotkeyTaken);
         Chip(TopmostKeysButton, TopmostKeysReset, "topmost", _settings.Osd.TopmostHotkey, _settings.Osd.TopmostHotkeyKeys,
             PCustom.App.Osd.ShellMessages.TopmostHotkeyName, PCustom.App.Osd.ShellMessages.TopmostHotkeyTaken);
+        Chip(SearchKeysButton, SearchKeysReset, "search", _settings.Search.Enabled, _settings.Search.HotkeyKeys,
+            PCustom.App.Search.SearchHost.HotkeyName, PCustom.App.Search.SearchHost.HotkeyTaken);
     }
 
     private void Chip(Button chip, Button reset, string id, bool on, string? stored, string? active, bool taken)
@@ -157,6 +161,7 @@ public partial class SettingsView : UserControl
             else if (combo is { } ok)
             {
                 if (id == "mic") _settings.Osd.MicHotkeyKeys = ok.Store();
+                else if (id == "search") _settings.Search.HotkeyKeys = ok.Store();
                 else _settings.Osd.TopmostHotkeyKeys = ok.Store();
                 _onChanged();
             }
@@ -166,7 +171,9 @@ public partial class SettingsView : UserControl
 
     private void OnKeysResetClick(object sender, RoutedEventArgs e)
     {
-        if ((string)((Button)sender).Tag == "mic") _settings.Osd.MicHotkeyKeys = null;
+        var tag = (string)((Button)sender).Tag;
+        if (tag == "mic") _settings.Osd.MicHotkeyKeys = null;
+        else if (tag == "search") _settings.Search.HotkeyKeys = null;
         else _settings.Osd.TopmostHotkeyKeys = null;
         _onChanged();
         ShowKeys();

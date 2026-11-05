@@ -246,6 +246,12 @@
                         <Button x:Name="TopmostKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
                                 Click="OnKeysResetClick" Tag="topmost" Margin="10,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
+                    <CheckBox x:Name="SearchToggle" Content="Abrir el buscador" Click="OnChanged"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="SearchKeysButton" Style="{StaticResource KeyChip}" Click="OnRecordClick" Tag="search"/>
+                        <Button x:Name="SearchKeysReset" Style="{StaticResource LinkButton}" Content="Por defecto"
+                                Click="OnKeysResetClick" Tag="search" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
                     <TextBlock x:Name="KeysNote" Style="{StaticResource Note}"
                                Text="Haz clic en la combinación y pulsa la nueva (Esc cancela). Necesita Ctrl, Alt, Mayús o Win, salvo las teclas F."/>
                 </StackPanel>

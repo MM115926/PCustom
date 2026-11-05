@@ -23,6 +23,7 @@ public partial class App : Application
     private PCustom.App.Info.InfoHost? _info;
     private PCustom.App.Desk.DeskHost? _desk;
     private PCustom.App.Alarms.TodoService? _todos;
+    private PCustom.App.Search.SearchHost? _search;
     private PCustom.App.Alarms.AlarmService? _alarms;
     private PCustom.App.Osd.OsdHost? _osd;
     private bool _exitRequested;
@@ -119,6 +120,10 @@ public partial class App : Application
         window.SettingsChanged += _desk.Apply;
         _desk.Apply();
 
+        _search = new PCustom.App.Search.SearchHost(settings);
+        window.SettingsChanged += _search.Apply;
+        _search.Apply();
+
         if (!Edition.Lite) ClaudeUsageReader.StartBackground();
 
         _alarms = new PCustom.App.Alarms.AlarmService(settings, store);
@@ -165,6 +170,7 @@ public partial class App : Application
         _clock?.Stop();
         _info?.Stop();
         _desk?.Stop();
+        _search?.Stop();
         _alarms?.Stop();
         _todos?.Stop();
         _osd?.Stop();

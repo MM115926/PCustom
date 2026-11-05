@@ -312,6 +312,9 @@ public partial class LauncherWindow : Window
             _panel.DebugCategory(what);
         }
         if (PCustom.App.Diagnostics.DebugFlags.Consume("launcher-hide")) _panel.HideMenu();
+        foreach (var (flag, q) in new[] { ("spo", "spo"), ("configuracion", "configuracion"), ("calc", "2+3*4"), ("notas", "notas") })
+            if (PCustom.App.Diagnostics.DebugFlags.Consume($"search-{flag}")) PCustom.App.Search.SearchHost.Current?.Debug(q, false);
+        if (PCustom.App.Diagnostics.DebugFlags.Consume("search-snap")) PCustom.App.Search.SearchHost.Current?.Debug(null, true);
         if (PCustom.App.Diagnostics.DebugFlags.Consume("launcher-snap")) PCustom.App.Diagnostics.DebugSnap.Save((FrameworkElement)_panel.Content, "launcher");
         Native.SHQueryUserNotificationState(out var state);
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
