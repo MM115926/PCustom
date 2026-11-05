@@ -18,7 +18,7 @@ internal sealed class SetupForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(440, 210);
+        ClientSize = new Size(440, 236);
         BackColor = Back;
         ForeColor = Text_;
         Font = new Font("Segoe UI", 10f);
@@ -33,12 +33,12 @@ internal sealed class SetupForm : Form
         _status = new Label
         {
             Text = "La primera vez Windows pedirá permiso para confiar en la firma de PCustom.",
-            ForeColor = Subtle, AutoSize = false, Size = new Size(392, 36), Location = new Point(26, 108),
+            ForeColor = Subtle, AutoSize = false, Size = new Size(392, 60), Location = new Point(26, 108),
         };
-        _bar = new ProgressBar { Location = new Point(26, 150), Size = new Size(270, 8), Visible = false };
+        _bar = new ProgressBar { Location = new Point(26, 176), Size = new Size(270, 8), Visible = false };
         _install = new Button
         {
-            Text = "Instalar", Size = new Size(110, 34), Location = new Point(306, 160),
+            Text = "Instalar", Size = new Size(110, 34), Location = new Point(306, 186),
             FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(0x3D, 0x7E, 0xF0), ForeColor = Color.White,
         };
         _install.FlatAppearance.BorderSize = 0;

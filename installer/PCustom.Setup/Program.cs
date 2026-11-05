@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using Windows.Management.Deployment;
 
@@ -46,11 +47,26 @@ internal static class Program
         Stop("PCustom.App");
 
         progress.Report(("Instalando PCustom…", 30));
-        var operation = manager.AddPackageAsync(new Uri(msix), null, DeploymentOptions.ForceApplicationShutdown);
-        operation.Progress = (_, p) => progress.Report(("Instalando PCustom…", 30 + (int)(p.percentage * 0.6)));
-        var result = await operation;
-        if (!result.IsRegistered)
-            throw new SetupException($"Windows no pudo instalar PCustom: {result.ErrorText}");
+        var started = DateTime.Now;
+        int? code = null;
+        string? text = null;
+        try
+        {
+            var operation = manager.AddPackageAsync(new Uri(msix), null, DeploymentOptions.ForceApplicationShutdown);
+            operation.Progress = (_, p) => progress.Report(("Instalando PCustom…", 30 + (int)(p.percentage * 0.6)));
+            var result = await operation;
+            if (!result.IsRegistered) (code, text) = (result.ExtendedErrorCode?.HResult, result.ErrorText);
+        }
+        catch (COMException ex)
+        {
+            (code, text) = (ex.HResult, ex.Message);
+        }
+        if (text is not null)
+        {
+            var report = SetupReport.Write(msix, code, text, started);
+            throw new SetupException($"Windows no pudo instalar PCustom (0x{code ?? 0:X8}): {FirstLine(text)}"
+                                     + (report is null ? "" : $"\nDetalles en el Escritorio: {Path.GetFileName(report)}"));
+        }
 
         progress.Report(("Abriendo PCustom…", 95));
         var installed = manager.FindPackagesForUser(string.Empty).FirstOrDefault(p => p.Id.Name == PackageName);
@@ -60,6 +76,9 @@ internal static class Program
         TryDelete(cer);
         progress.Report(("PCustom está instalado.", 100));
     }
+
+    private static string FirstLine(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? text;
 
     private static bool IsTrusted(X509Certificate2 certificate)
     {
