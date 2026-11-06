@@ -156,7 +156,7 @@ internal sealed class BoxWindow : Window
             if (e.Handled) return;
             _selected.Clear();
             Highlight();
-            Focus();
+            TakeKeyboard();
         };
         _body.DragOver += OnDragOver;
         _body.Drop += OnDrop;
@@ -392,7 +392,7 @@ internal sealed class BoxWindow : Window
         var item = (FrameworkElement)sender;
         var file = (ShellFile)item.Tag;
         e.Handled = true;
-        Focus();
+        TakeKeyboard();
         _preview.Dismiss();
         if (e.ClickCount == 2)
         {
@@ -503,6 +503,15 @@ internal sealed class BoxWindow : Window
         {
             DarkDialog.Inform(this, "No se pudo cambiar el nombre", ex.Message);
         }
+    }
+
+    // A click makes the box the active window, so Delete, Enter, F2 and Ctrl+C/X/V/A reach it
+    // (it still stays under every other window).
+    private void TakeKeyboard()
+    {
+        if (!IsActive) Activate();
+        Focus();
+        Keyboard.Focus(this);
     }
 
     private void OnKey(object sender, KeyEventArgs e)

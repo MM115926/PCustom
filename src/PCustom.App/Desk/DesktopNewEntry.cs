@@ -8,13 +8,15 @@ using PCustom.App.Interop;
 namespace PCustom.App.Desk;
 
 /// <summary>
-/// "Caja de PCustom" in the desktop's right-click "New" menu. Explorer creates an empty .pcbox file;
+/// "Caja de PCustom" in the desktop's right-click "New" menu. Explorer creates an empty .abox file;
 /// PCustom removes it at once and makes a box there instead, asking for its name. The entry exists
 /// only while PCustom runs (it is removed on the way out), so it never leaves files nobody handles.
 /// </summary>
 internal sealed class DesktopNewEntry
 {
-    private const string Extension = ".pcbox";
+    // Explorer lists "New" entries by extension after its fixed Folder and Shortcut: ".abox" comes first.
+    private const string Extension = ".abox";
+    private const string OldExtension = ".pcbox";
     private const string ProgId = "PCustom.Caja";
     private const string Label = "Caja de PCustom";
     private const int ShcneAssocChanged = 0x08000000;
@@ -56,6 +58,7 @@ internal sealed class DesktopNewEntry
         {
             try
             {
+                Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{OldExtension}", throwOnMissingSubKey: false);
                 using (var ext = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{Extension}"))
                 {
                     ext.SetValue("", ProgId);
@@ -66,11 +69,9 @@ internal sealed class DesktopNewEntry
                 {
                     prog.SetValue("", Label);
                     prog.SetValue("FriendlyTypeName", Label);
-                    if (Environment.ProcessPath is { } exe)
-                    {
-                        using var icon = prog.CreateSubKey("DefaultIcon");
-                        icon.SetValue("", $"\"{exe}\",0");
-                    }
+                    var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "Box.ico");
+                    using var icon = prog.CreateSubKey("DefaultIcon");
+                    icon.SetValue("", File.Exists(ico) ? $"\"{ico}\"" : $"\"{Environment.ProcessPath}\",0");
                 }
                 SHChangeNotify(ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
                 _registered = true;
