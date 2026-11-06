@@ -212,8 +212,8 @@ internal sealed class SearchWindow : Window
         var detail = "Enter copia el resultado";
         if (Converter.IsMoney(q))
         {
-            text = Converter.Money(q, Converter.PerEuro);
-            detail = $"Cambio fijo del {Converter.RatesDate} · {detail}";
+            text = Converter.Money(q, _settings.Search.CurrentRates);
+            detail = $"Cambio del {_settings.Search.CurrentRatesDate} · {detail}";
         }
         else text = Converter.ConvertUnits(q);
         if (text is null) return null;

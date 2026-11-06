@@ -77,6 +77,31 @@ public static partial class Converter
         ["ILS"] = 3.5717, ["THB"] = 37.459, ["IDR"] = 20208.93, ["MYR"] = 4.5319, ["PHP"] = 70.358, ["ISK"] = 136.8,
     };
 
+    /// <summary>
+    /// The rates in a reply of the rates service ({"date": "...", "rates": {"USD": 1.1, ...}}), or null when it
+    /// does not look right (missing, not positive, or too few currencies to be a real answer).
+    /// </summary>
+    public static (Dictionary<string, double> Rates, string Date)? ParseRates(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("rates", out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            var rates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in list.EnumerateObject())
+                if (p.Value.ValueKind == System.Text.Json.JsonValueKind.Number && p.Value.TryGetDouble(out var r) && r > 0 && double.IsFinite(r))
+                    rates[p.Name.ToUpperInvariant()] = r;
+            if (rates.Count < 10 || !rates.ContainsKey("USD")) return null;
+            var date = doc.RootElement.TryGetProperty("date", out var d) && d.ValueKind == System.Text.Json.JsonValueKind.String ? d.GetString() ?? "" : "";
+            return (rates, date);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     public static bool IsMoney(ConversionQuery q) => Currency(q.From) is not null && Currency(q.To) is not null;
 
     private static string Format(double v) =>

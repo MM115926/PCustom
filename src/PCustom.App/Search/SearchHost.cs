@@ -19,6 +19,7 @@ internal sealed class SearchHost
     private HwndSource? _source;
     private HotkeyCombo? _registered;
     private SearchWindow? _window;
+    private RateUpdater? _rates;
 
     public SearchHost(AppSettings settings, SettingsStore store)
     {
@@ -75,10 +76,12 @@ internal sealed class SearchHost
         HotkeyName = on && _registered is { } r ? r.Describe(PCustom.App.Shell.HotkeyRecorder.KeyName) : null;
         HotkeyTaken = on && _registered is null;
         HotkeyChanged?.Invoke();
+        (_rates ??= new RateUpdater(_settings, _store)).Start();
     }
 
     public void Stop()
     {
+        _rates?.Stop();
         Unregister();
         _source?.Dispose();
         _source = null;

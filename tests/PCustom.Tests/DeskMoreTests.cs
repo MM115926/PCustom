@@ -114,6 +114,35 @@ public class DeskMoreTests
     }
 
     [Fact]
+    public void Fetched_rates_replace_the_built_in_ones_once_valid()
+    {
+        var s = new SearchSettings();
+        Assert.Same(Converter.PerEuro, s.CurrentRates);
+        Assert.Equal(Converter.RatesDate, s.CurrentRatesDate);
+        Assert.True(s.RatesDue(DateTime.Now));
+
+        var json = "{\"date\":\"2026-12-01\",\"rates\":{" + string.Join(",", Converter.PerEuro.Select(p => $"\"{p.Key}\":{(p.Value * 2).ToString(System.Globalization.CultureInfo.InvariantCulture)}")) + "}}";
+        var parsed = Converter.ParseRates(json);
+        Assert.NotNull(parsed);
+        Assert.Equal("2026-12-01", parsed!.Value.Date);
+        Assert.Equal(1.1165 * 2, parsed.Value.Rates["USD"], 6);
+        s.Rates = parsed.Value.Rates;
+        s.RatesDate = parsed.Value.Date;
+        s.RatesChecked = DateTime.Now.AddHours(-2);
+        Assert.Equal("2026-12-01", s.CurrentRatesDate);
+        s.Rates = new Dictionary<string, double> { ["USD"] = 2 };
+        Assert.Equal(2, s.CurrentRates["USD"]);
+        Assert.Equal(Converter.PerEuro["BGN"], s.CurrentRates["BGN"]);
+        Assert.False(s.RatesDue(DateTime.Now));
+        Assert.True(s.RatesDue(DateTime.Now.AddDays(1)));
+
+        Assert.Null(Converter.ParseRates("not json"));
+        Assert.Null(Converter.ParseRates("{\"rates\":{\"USD\":1.1}}"));
+        Assert.Null(Converter.ParseRates("[1,2]"));
+        Assert.Null(Converter.ParseRates("{\"message\":\"not found\"}"));
+    }
+
+    [Fact]
     public void History_keeps_the_latest_once()
     {
         var s = new SearchSettings();

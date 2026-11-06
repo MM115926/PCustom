@@ -312,7 +312,7 @@ public partial class LauncherWindow : Window
             _panel.DebugCategory(what);
         }
         if (PCustom.App.Diagnostics.DebugFlags.Consume("launcher-hide")) _panel.HideMenu();
-        foreach (var (flag, q) in new[] { ("spo", "spo"), ("configuracion", "configuracion"), ("calc", "2+3*4"), ("notas", "notas"), ("km", "10 km a mi"), ("usd", "20 usd a eur"), ("apagar", "apagar"), ("descargas", "descargas"), ("vacio", "") })
+        foreach (var (flag, q) in new[] { ("spo", "spo"), ("configuracion", "configuracion"), ("calc", "2+3*4"), ("notas", "notas"), ("km", "10 km a mi"), ("usd", "20 usd a eur"), ("bgn", "100 bgn a eur"), ("apagar", "apagar"), ("descargas", "descargas"), ("vacio", "") })
             if (PCustom.App.Diagnostics.DebugFlags.Consume($"search-{flag}")) PCustom.App.Search.SearchHost.Current?.Debug(q, false);
         if (PCustom.App.Diagnostics.DebugFlags.Consume("settings-reimport") && PCustom.Core.Settings.SettingsStore.Parse(System.IO.File.ReadAllText(PCustom.Core.Settings.SettingsStore.DefaultPath)) is { } again)
             ((App)Application.Current).ImportSettings(again);

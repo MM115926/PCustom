@@ -14,7 +14,8 @@
 #   desk-list-<id> (icons/list view) / desk-rename-<id> + desk-rename-cancel-<id> (inline rename, no change) / desk-rules-<id>
 #   desk-toggle (hide or show icons, boxes, notes) / desk-new-note / desk-icons-state
 #   note-snap-<id> / note-menu-<id> / note-menu-snap-<id> / note-menu-close-<id> / note-delete-<id> (only an empty note)
-#   search-km, search-usd, search-apagar, search-descargas, search-vacio (history)
+#   rates-offline (next rate check acts as offline)
+#   search-km, search-usd, search-bgn, search-apagar, search-descargas, search-vacio (history)
 param([Parameter(Mandatory)][string]$Flag, [switch]$Remove, [switch]$Unpackaged)
 $ErrorActionPreference = 'Stop'
 $plain = Join-Path $env:LOCALAPPDATA 'PCustom\debug'
