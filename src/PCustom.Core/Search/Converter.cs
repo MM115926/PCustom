@@ -64,6 +64,19 @@ public static partial class Converter
         return double.IsFinite(result) ? $"{Format(q.Value)} {from} = {Format(Math.Round(result, 2))} {to}" : null;
     }
 
+    /// <summary>When <see cref="PerEuro"/> was written down (the ECB reference rates of that day).</summary>
+    public const string RatesDate = "6/11/2026";
+
+    /// <summary>Units of each currency per euro, kept in the program: no connection needed, but they age.</summary>
+    public static readonly IReadOnlyDictionary<string, double> PerEuro = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USD"] = 1.1165, ["GBP"] = 0.83415, ["JPY"] = 176.77, ["CHF"] = 0.9143, ["CAD"] = 1.5705, ["AUD"] = 1.625,
+        ["CNY"] = 7.4485, ["SEK"] = 11.026, ["NOK"] = 10.526, ["DKK"] = 7.4752, ["PLN"] = 4.3925, ["CZK"] = 24.35,
+        ["HUF"] = 363.9, ["RON"] = 5.3403, ["BGN"] = 1.95583, ["TRY"] = 55.9957, ["MXN"] = 20.8828, ["BRL"] = 6.1449,
+        ["INR"] = 104.8645, ["KRW"] = 1517.02, ["HKD"] = 8.7505, ["SGD"] = 1.4309, ["NZD"] = 2.0141, ["ZAR"] = 18.4649,
+        ["ILS"] = 3.5717, ["THB"] = 37.459, ["IDR"] = 20208.93, ["MYR"] = 4.5319, ["PHP"] = 70.358, ["ISK"] = 136.8,
+    };
+
     public static bool IsMoney(ConversionQuery q) => Currency(q.From) is not null && Currency(q.To) is not null;
 
     private static string Format(double v) =>

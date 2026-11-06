@@ -109,6 +109,8 @@ public class DeskMoreTests
         Assert.Equal("20 USD = 18,52 EUR", Converter.Money(q, new Dictionary<string, double> { ["USD"] = 1.08 }));
         Assert.Equal("10 EUR = 8,5 GBP", Converter.Money(Converter.Parse("10 euros en gbp")!, new Dictionary<string, double> { ["GBP"] = 0.85 }));
         Assert.Null(Converter.Money(Converter.Parse("10 eur a jpy")!, new Dictionary<string, double>()));
+        Assert.All(Converter.Currencies.Where(c => c != "EUR"), c => Assert.True(Converter.PerEuro.ContainsKey(c), c));
+        Assert.Equal("20 USD = 17,91 EUR", Converter.Money(Converter.Parse("20 usd a eur")!, Converter.PerEuro));
     }
 
     [Fact]

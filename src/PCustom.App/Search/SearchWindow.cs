@@ -195,7 +195,7 @@ internal sealed class SearchWindow : Window
         if (converted is not null) _results.Insert(0, converted);
         _results.Add(SearchSources.Web(query));
         Render();
-        if (_status.Text != "Buscando el cambio…") _status.Text = "";
+        _status.Text = "";
         if (query.Trim().Length >= 2 && PCustom.Core.Search.Calculator.TryEvaluate(query) is null && converted is null && Converter.Parse(query) is null)
         {
             _status.Text = "Buscando archivos…";
@@ -203,7 +203,7 @@ internal sealed class SearchWindow : Window
         }
     }
 
-    // "10 km a mi", "20 usd en eur": the result on top (currencies once the rates are in).
+    // "10 km a mi", "20 usd en eur": the result on top (currencies with the rates kept in the program).
     private SearchResult? Conversion(string query)
     {
         _status.Text = "";
@@ -212,27 +212,13 @@ internal sealed class SearchWindow : Window
         var detail = "Enter copia el resultado";
         if (Converter.IsMoney(q))
         {
-            if (Rates.Cached is not { } rates)
-            {
-                _status.Text = "Buscando el cambio…";
-                _ = WaitForRates(query);
-                return null;
-            }
-            text = Converter.Money(q, rates);
-            if (Rates.Date.Length > 0) detail = $"Cambio del BCE del {Rates.Date} · {detail}";
+            text = Converter.Money(q, Converter.PerEuro);
+            detail = $"Cambio fijo del {Converter.RatesDate} · {detail}";
         }
         else text = Converter.ConvertUnits(q);
         if (text is null) return null;
         var value = text[(text.IndexOf("= ", StringComparison.Ordinal) + 2)..];
         return new SearchResult(ResultKind.Calc, text, detail, 2000, () => Clipboard.SetText(value), Glyph: "");
-    }
-
-    private async Task WaitForRates(string query)
-    {
-        var rates = await Rates.Load();
-        if (query != _box.Text) return;
-        if (rates is null) _status.Text = "No se pudo consultar el cambio (¿sin conexión?).";
-        else Search();
     }
 
     // Files come from Windows' index on a worker thread; a newer keystroke drops older answers.
