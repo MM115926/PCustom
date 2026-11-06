@@ -9,6 +9,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using ManagedShell.ShellFolders;
 using ManagedShell.ShellFolders.Enums;
@@ -58,7 +59,8 @@ internal sealed class BoxWindow : Window
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false,
     };
     private readonly Grid _body = new() { Background = Brushes.Transparent, AllowDrop = true };
-    private readonly Thumb _grip = new() { Width = 14, Height = 14, Cursor = Cursors.SizeNWSE, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0.5 };
+    private readonly Thumb _grip = new() { Width = 16, Height = 16, Cursor = Cursors.SizeNWSE, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+    private static readonly Duration FoldDuration = TimeSpan.FromMilliseconds(170);
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly DispatcherTimer _pointer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DockFlyout _preview = new();
@@ -74,6 +76,7 @@ internal sealed class BoxWindow : Window
     private FrameworkElement? _pressItem;
     private bool _busy;
     private bool _debugPreview;
+    private ContextMenu? _lastMenu;
 
     public BoxWindow(DeskHost host, BoxSettings leader)
     {
@@ -102,6 +105,7 @@ internal sealed class BoxWindow : Window
         };
         _body.Children.Add(_scroll);
         _body.Children.Add(_empty);
+        _grip.Style = (Style)Application.Current.FindResource("BoxGrip");
         _body.Children.Add(_grip);
         var layout = new DockPanel();
         DockPanel.SetDock(_titleBar, System.Windows.Controls.Dock.Top);
@@ -134,6 +138,11 @@ internal sealed class BoxWindow : Window
             e.Handled = true;
             SetCollapsed(!_leader.Collapsed);
         };
+        Opacity = 0;
+        Loaded += (_, _) => BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
         _grip.DragDelta += OnGripDrag;
         _grip.DragCompleted += (_, _) => SaveSize();
         _body.MouseRightButtonUp += (_, e) =>
@@ -562,6 +571,7 @@ internal sealed class BoxWindow : Window
         {
             if (DeskFiles.CanPaste()) menu.Items.Add(Item("Pegar", () => DeskFiles.Paste(_folderPath!)));
             menu.Items.Add(Item("Nueva carpeta", () => DeskFiles.NewFolder(_folderPath!)));
+            menu.Items.Add(Item("Nueva caja…", NewBox));
             menu.Items.Add(Item("Abrir la carpeta", () => Open(_folderPath!)));
             menu.Items.Add(new Separator());
         }
@@ -604,6 +614,14 @@ internal sealed class BoxWindow : Window
             icons.Items.Add(choice);
         }
         menu.Items.Add(icons);
+        var shape = new MenuItem { Header = "Forma" };
+        foreach (var (label, ratio) in new[] { ("Cuadrada", 1.0), ("Ancha", 1.8), ("Alta", 1 / 1.5) })
+        {
+            var choice = Item(label, () => SetShape(ratio));
+            choice.IsChecked = Math.Abs(_leader.Width / Math.Max(1, _leader.Height) - ratio) < 0.08;
+            shape.Items.Add(choice);
+        }
+        menu.Items.Add(shape);
         var active = Active;
         menu.Items.Add(Item("Imagen de fondo…", () =>
         {
@@ -646,6 +664,7 @@ internal sealed class BoxWindow : Window
         }
         menu.Items.Add(Item("Cambiar la carpeta…", () => _host.ChooseFolder(box, this)));
         menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Nueva caja…", NewBox));
         menu.Items.Add(Item("Quitar la caja", () =>
         {
             var note = box.Managed ? $"\n\nSus archivos se quedan en:\n{box.Folder}" : "\n\nLa carpeta y sus archivos no se tocan.";
@@ -659,10 +678,59 @@ internal sealed class BoxWindow : Window
     {
         _busy = true;
         _preview.Dismiss();
+        Dress(menu);
+        _lastMenu = menu;
         menu.PlacementTarget = over;
         menu.Placement = PlacementMode.MousePoint;
         menu.Closed += (_, _) => _busy = false;
         menu.IsOpen = true;
+    }
+
+    // The dark card style, all the way down the submenus.
+    private static void Dress(ItemsControl menu)
+    {
+        if (menu is ContextMenu context) context.Style = (Style)Application.Current.FindResource("CardMenu");
+        foreach (var child in menu.Items)
+        {
+            if (child is Separator separator) separator.Style = (Style)Application.Current.FindResource("CardSeparator");
+            else if (child is MenuItem item)
+            {
+                item.Style = (Style)Application.Current.FindResource("CardMenuItem");
+                Dress(item);
+            }
+        }
+    }
+
+    private void NewBox()
+    {
+        _busy = true;
+        var title = TextPrompt.Ask(this, "Nueva caja", "Caja", 4);
+        _busy = false;
+        if (string.IsNullOrWhiteSpace(title)) return;
+        try
+        {
+            _host.NewBox(title.Trim());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"No se pudo crear la carpeta de la caja: {ex.Message}", "PCustom");
+            return;
+        }
+        _host.Changed();
+    }
+
+    // Same area, new proportions (width / height).
+    private void SetShape(double ratio)
+    {
+        var area = _leader.Width * _leader.Height;
+        var w = Math.Clamp(Math.Sqrt(area * ratio), BoxSettings.MinWidth, BoxSettings.MaxSide);
+        var h = Math.Clamp(w / ratio, BoxSettings.MinHeight, BoxSettings.MaxSide);
+        _leader.Width = Math.Round(w);
+        _leader.Height = Math.Round(h);
+        _leader.Collapsed = false;
+        _host.Save();
+        _peek = false;
+        ApplyFold();
     }
 
     private static MenuItem Item(string header, Action action)
@@ -744,11 +812,50 @@ internal sealed class BoxWindow : Window
     private void ApplyFold()
     {
         var folded = IsFolded;
-        _body.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
         _fold.Text = folded ? "" : "";
-        Width = folded ? Math.Min(_leader.Width, Math.Max(150, _tabs.DesiredSize.Width + 70)) : _leader.Width;
-        Height = folded ? TitleHeight + 2 : _leader.Height;
+        var width = folded ? Math.Min(_leader.Width, Math.Max(150, _tabs.DesiredSize.Width + 70)) : _leader.Width;
+        var height = folded ? TitleHeight + 2 : _leader.Height;
         if (folded) _preview.Dismiss();
+        if (!folded) _body.Visibility = Visibility.Visible;
+        if (!IsLoaded || !IsVisible)
+        {
+            _body.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
+            Width = width;
+            Height = height;
+            return;
+        }
+        Animate(WidthProperty, width, null);
+        Animate(HeightProperty, height, () =>
+        {
+            if (IsFolded) _body.Visibility = Visibility.Collapsed;
+        });
+    }
+
+    // A short eased slide to the new size; the final value is then kept for real.
+    private void Animate(DependencyProperty property, double to, Action? done)
+    {
+        var from = (double)GetValue(property);
+        BeginAnimation(property, null);
+        if (double.IsNaN(from) || Math.Abs(from - to) < 0.5)
+        {
+            SetValue(property, to);
+            done?.Invoke();
+            return;
+        }
+        var animation = new DoubleAnimation(from, to, FoldDuration)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop,
+        };
+        // The window writes its live size back into Width and Height while the other one animates,
+        // so the final value is set again once this one ends.
+        animation.Completed += (_, _) =>
+        {
+            BeginAnimation(property, null);
+            SetValue(property, to);
+            done?.Invoke();
+        };
+        SetValue(property, to);
+        BeginAnimation(property, animation);
     }
 
     private void ApplyLook()
@@ -816,7 +923,16 @@ internal sealed class BoxWindow : Window
             _debugPreview = true;
             return;
         }
-        if (DebugFlags.Consume($"desk-snap-{_leader.Id}")) DebugSnap.Save(_card, $"box-{_leader.Id}");
+        if (DebugFlags.Consume($"desk-snap-{_leader.Id}"))
+        {
+            DebugSnap.Save(_card, $"box-{_leader.Id}");
+            Log.Info(FormattableString.Invariant($"desk debug: box {ActualWidth:0}x{ActualHeight:0}"));
+        }
+        if (DebugFlags.Consume($"desk-menu-{_leader.Id}")) ShowBoxMenu(_titleBar);
+        if (DebugFlags.Consume($"desk-folder-menu-{_leader.Id}")) ShowFolderMenu();
+        if (DebugFlags.Consume($"desk-menu-snap-{_leader.Id}") && _lastMenu is { IsOpen: true } open) DebugSnap.Save(open, $"menu-{_leader.Id}");
+        if (DebugFlags.Consume($"desk-menu-close-{_leader.Id}") && _lastMenu is not null) _lastMenu.IsOpen = false;
+        if (DebugFlags.Consume($"desk-fold-{_leader.Id}")) SetCollapsed(!_leader.Collapsed);
         if (DebugFlags.Consume($"desk-preview-hide-{_leader.Id}"))
         {
             _debugPreview = false;

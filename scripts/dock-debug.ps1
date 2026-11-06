@@ -10,6 +10,7 @@
 #   launcher-tasks, launcher-tasks-open, launcher-music  one-shot: open the launcher menu on that category   launcher-hide  one-shot: close it
 #   search-spo, search-configuracion, search-calc (2+3*4), search-notas  one-shot: open the search box with that text   search-snap  one-shot: render it to logs/snap-search.png
 #   settings-reimport   import the current settings again (PCustom restarts)
+#   desk-menu-<id> / desk-folder-menu-<id> / desk-menu-snap-<id> / desk-menu-close-<id> / desk-fold-<id>
 param([Parameter(Mandatory)][string]$Flag, [switch]$Remove, [switch]$Unpackaged)
 $ErrorActionPreference = 'Stop'
 $plain = Join-Path $env:LOCALAPPDATA 'PCustom\debug'

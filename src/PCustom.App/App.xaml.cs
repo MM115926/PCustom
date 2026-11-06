@@ -89,6 +89,7 @@ public partial class App : Application
         if (TaskbarRecovery.RestoreFromGuards(broadcastTaskbarCreated: true, force: false))
             Log.Info("startup: restored the native taskbar left hidden by a previous run");
 
+        DarkMenus.Apply();
         var store = new SettingsStore(SettingsStore.DefaultPath);
         var settings = store.Load();
         DailyBackup();
