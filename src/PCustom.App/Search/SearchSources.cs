@@ -10,7 +10,7 @@ using PCustom.Core.Tasks;
 
 namespace PCustom.App.Search;
 
-internal enum ResultKind { App, Setting, File, Folder, Task, Note, Calc, Web }
+internal enum ResultKind { App, Setting, File, Folder, Task, Note, Calc, Web, Action, History }
 
 internal sealed record SearchResult(ResultKind Kind, string Title, string Detail, int Score, Action Open, string? Path = null,
     ShellItem? Icon = null, string Glyph = "");
@@ -52,6 +52,7 @@ internal static class SearchSources
             results.Add(new SearchResult(ResultKind.Calc, $"= {text}", "Enter copia el resultado", 2000,
                 () => System.Windows.Clipboard.SetText(text), Glyph: ""));
         }
+        results.AddRange(SystemActions.Find(query));
         foreach (var app in Apps())
         {
             var score = SearchRanking.Score(app.DisplayName, query);

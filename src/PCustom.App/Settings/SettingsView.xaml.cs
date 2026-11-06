@@ -53,6 +53,8 @@ public partial class SettingsView : UserControl
         DeskToggle.IsChecked = settings.Desk.Enabled;
         DeskHoverToggle.IsChecked = settings.Desk.CapsuleOpen == PCustom.Core.Desk.CapsuleOpen.Hover;
         DeskAutoToggle.IsChecked = settings.Desk.AutoOrganize;
+        DeskDoubleClickToggle.IsChecked = settings.Desk.DoubleClickHides;
+        DeskSnapToggle.IsChecked = settings.Desk.Snap;
         CardGlassToggle.IsChecked = settings.Cards.Glass;
         UpdateAutoToggle.IsChecked = settings.Updates.Auto;
         ShowUpdate();
@@ -107,6 +109,8 @@ public partial class SettingsView : UserControl
         _settings.Desk.Enabled = DeskToggle.IsChecked == true;
         _settings.Desk.CapsuleOpen = DeskHoverToggle.IsChecked == true ? PCustom.Core.Desk.CapsuleOpen.Hover : PCustom.Core.Desk.CapsuleOpen.Click;
         _settings.Desk.AutoOrganize = DeskAutoToggle.IsChecked == true;
+        _settings.Desk.DoubleClickHides = DeskDoubleClickToggle.IsChecked == true;
+        _settings.Desk.Snap = DeskSnapToggle.IsChecked == true;
         _settings.Cards.Glass = CardGlassToggle.IsChecked == true;
         _settings.Updates.Auto = UpdateAutoToggle.IsChecked == true;
         _settings.Cards.Panoramic = CardPanoramicToggle.IsChecked == true;

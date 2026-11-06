@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using PCustom.App.Diagnostics;
+using PCustom.App.Interop;
 using PCustom.Core.Desk;
 using PCustom.Core.Settings;
 
@@ -20,6 +21,10 @@ internal sealed class DeskHost
     private readonly Dictionary<string, (DateTime Seen, long Size)> _pending = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
     private DesktopNewEntry? _newEntry;
+    private DesktopNewEntry? _newNote;
+    private readonly Dictionary<string, NoteWindow> _notes = new();
+    private DesktopToggle? _toggle;
+    private readonly DispatcherTimer _debug = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     public DeskHost(AppSettings settings, SettingsStore store)
     {
@@ -61,12 +66,154 @@ internal sealed class DeskHost
             window.Show();
         }
         ApplyWatcher();
-        (_newEntry ??= new DesktopNewEntry(this)).Apply(true);
+        (_newEntry ??= new DesktopNewEntry(this, DesktopNewEntry.Box)).Apply(true);
+        (_newNote ??= new DesktopNewEntry(this, DesktopNewEntry.Note)).Apply(true);
+        ApplyNotes();
+        (_toggle ??= new DesktopToggle(this)).Apply(Desk.DoubleClickHides);
+        // Without the double click there is no way back, so turning it off shows everything again.
+        if (Desk.Hidden) SetHidden(Desk.DoubleClickHides, save: false);
+        if (!_debug.IsEnabled)
+        {
+            _debug.Tick += (_, _) => OnDebug();
+            _debug.Start();
+        }
+    }
+
+    // Agent checks without the pointer.
+    private void OnDebug()
+    {
+        if (DebugFlags.Consume("desk-toggle")) SetHidden(!Desk.Hidden);
+        if (DebugFlags.Consume("desk-new-note")) NewNote();
+        if (DebugFlags.Consume("desk-icons-state"))
+            Log.Info($"desk debug: hidden={Desk.Hidden} notes={_notes.Count} boxes={_windows.Count}");
+    }
+
+    // ---- Hiding everything (double click on the desktop) ----
+
+    /// <summary>Hides (or shows again) the desktop icons, the boxes and the notes.</summary>
+    public void SetHidden(bool hidden, bool save = true)
+    {
+        Desk.Hidden = hidden;
+        DesktopToggle.SetIconsVisible(!hidden);
+        foreach (var w in _windows.Values) w.SetShown(!hidden);
+        foreach (var n in _notes.Values) n.SetShown(!hidden);
+        if (save) Save();
+        Log.Info(hidden ? "desk: hidden" : "desk: shown");
+    }
+
+    // ---- Notes ----
+
+    private void ApplyNotes()
+    {
+        foreach (var id in _notes.Keys.Where(id => Desk.Notes.All(n => n.Id != id)).ToList())
+        {
+            _notes[id].Close();
+            _notes.Remove(id);
+        }
+        foreach (var note in Desk.Notes)
+        {
+            if (_notes.TryGetValue(note.Id, out var window))
+            {
+                window.Refresh();
+                continue;
+            }
+            window = new NoteWindow(this, note);
+            _notes[note.Id] = window;
+            window.Show();
+            if (Desk.Hidden) window.SetShown(false);
+        }
+    }
+
+    /// <summary>A new sticky note, at a screen point (device pixels) when given; it opens ready to type.</summary>
+    public NoteSettings NewNote(int? x = null, int? y = null)
+    {
+        var note = new NoteSettings { Color = Desk.Notes.Count % NoteSettings.Colors.Length };
+        var monitors = PCustom.App.Interop.Monitors.Enumerate();
+        if (x is { } px && y is { } py && monitors.FirstOrDefault(a => px >= a.WorkArea.Left && px < a.WorkArea.Right && py >= a.WorkArea.Top && py < a.WorkArea.Bottom) is { } m)
+        {
+            var wa = m.WorkArea;
+            note.Monitor = m.DeviceName;
+            note.X = Math.Clamp((px - wa.Left) / (double)Math.Max(1, wa.Right - wa.Left), 0, 0.9);
+            note.Y = Math.Clamp((py - wa.Top) / (double)Math.Max(1, wa.Bottom - wa.Top), 0, 0.9);
+        }
+        else
+        {
+            note.X = Math.Min(0.85, 0.35 + Desk.Notes.Count % 5 * 0.03);
+            note.Y = Math.Min(0.85, 0.25 + Desk.Notes.Count % 5 * 0.04);
+        }
+        Desk.Notes.Add(note);
+        if (Desk.Hidden) SetHidden(false, save: false);
+        Save();
+        ApplyNotes();
+        if (_notes.TryGetValue(note.Id, out var window)) window.StartTyping();
+        Log.Info("desk: new note");
+        return note;
+    }
+
+    public void RemoveNote(NoteSettings note)
+    {
+        Desk.Notes.Remove(note);
+        Save();
+        ApplyNotes();
+    }
+
+    // ---- Layouts: where the boxes go for each set of monitors ----
+
+    public static string LayoutKey() =>
+        BoxLayouts.Key(PCustom.App.Interop.Monitors.Enumerate().Select(m => (m.DeviceName, m.WorkArea.Right - m.WorkArea.Left, m.WorkArea.Bottom - m.WorkArea.Top)));
+
+    /// <summary>Puts a box where it was for the monitors now connected; true when it moved or resized.</summary>
+    public bool RestoreLayout(BoxSettings box)
+    {
+        var key = LayoutKey();
+        var devices = PCustom.App.Interop.Monitors.Enumerate().Select(m => m.DeviceName).ToList();
+        var changed = BoxLayouts.Restore(box, key, devices);
+        if (!box.Spots.ContainsKey(key)) BoxLayouts.Remember(box, key);
+        if (changed) Save();
+        return changed;
+    }
+
+    /// <summary>After the box moved or was resized by hand: remembered for this set of monitors.</summary>
+    public void RememberLayout(BoxSettings box)
+    {
+        BoxLayouts.Remember(box, LayoutKey());
+        Save();
+    }
+
+    /// <summary>The other boxes' windows, in device pixels (for snapping).</summary>
+    public IEnumerable<PCustom.App.Interop.Native.RECT> OtherBoxRects(BoxWindow except) =>
+        _windows.Values.Where(w => w != except && w.IsVisible).Select(w => w.ScreenRect());
+
+    // ---- Rules ----
+
+    // The box a rule sends an item to (its folder, and the reason shown in the preview).
+    private (string Folder, string Label)? RuleFor(string path, bool isFolder)
+    {
+        if (Desk.Rules.Count == 0) return null;
+        DateTime modified;
+        try
+        {
+            modified = isFolder ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        if (BoxRules.BoxFor(Desk.Rules, Path.GetFileName(path), isFolder, modified, DateTime.UtcNow) is not { } id
+            || Desk.Find(id) is not { } box || !Directory.Exists(box.Folder)) return null;
+        return (box.Folder, $"Regla · {box.Title}");
     }
 
     public void Stop()
     {
         _newEntry?.Stop();
+        _newNote?.Stop();
+        _toggle?.Stop();
+        _debug.Stop();
+        // Never leave the desktop icons hidden once PCustom is gone.
+        if (Desk.Hidden) DesktopToggle.SetIconsVisible(true);
+        foreach (var n in _notes.Values) n.Close();
+        _notes.Clear();
         foreach (var w in _windows.Values) w.Close();
         _windows.Clear();
         _watcher?.Dispose();
@@ -121,6 +268,28 @@ internal sealed class DeskHost
             box.Y = Math.Clamp((y - wa.Top) / (double)Math.Max(1, wa.Bottom - wa.Top), 0, 0.9);
         }
         return box;
+    }
+
+    /// <summary>A box showing a known folder, newest first, optionally only recent files.</summary>
+    public BoxSettings SpecialBox(string title, string folder, BoxFilter filter)
+    {
+        var box = MapFolder(folder);
+        box.Title = title;
+        box.Sort = BoxSort.Date;
+        box.SortDescending = true;
+        box.Filter = filter;
+        box.ListView = true;
+        return box;
+    }
+
+    /// <summary>The special boxes on offer: name, folder, filter.</summary>
+    public static IEnumerable<(string Title, string Folder, BoxFilter Filter)> Specials()
+    {
+        var downloads = KnownFolders.Downloads;
+        yield return ("Recientes", Environment.GetFolderPath(Environment.SpecialFolder.Recent), BoxFilter.Week);
+        yield return ("Descargas de hoy", downloads, BoxFilter.Today);
+        yield return ("Descargas", downloads, BoxFilter.All);
+        yield return ("Capturas", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"), BoxFilter.All);
     }
 
     /// <summary>A box showing one of your folders, untouched.</summary>
@@ -188,7 +357,7 @@ internal sealed class DeskHost
             Log.Error("desk: read desktop", ex);
         }
         return DesktopOrganizer.Plan(items, folderFor, p => File.Exists(p) || Directory.Exists(p), Desk.OrganizeFolders,
-            Desk.Boxes.Select(b => b.Folder).ToList());
+            Desk.Boxes.Select(b => b.Folder).ToList(), RuleFor);
     }
 
     /// <summary>Moves the items; returns the ones that could not be moved, with why.</summary>
@@ -268,7 +437,7 @@ internal sealed class DeskHost
         }
         if (ready.Count == 0) return;
         var moves = DesktopOrganizer.Plan(ready, c => FolderFor(c, create: true), p => File.Exists(p) || Directory.Exists(p),
-            Desk.OrganizeFolders, Desk.Boxes.Select(b => b.Folder).ToList());
+            Desk.OrganizeFolders, Desk.Boxes.Select(b => b.Folder).ToList(), RuleFor);
         if (moves.Count == 0) return;
         Perform(moves);
         Changed();

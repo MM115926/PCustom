@@ -13,8 +13,10 @@ public static class DesktopOrganizer
     /// <param name="folderFor">The folder of a category's box, or null to leave that category alone.</param>
     /// <param name="exists">Whether a path is taken (file or folder).</param>
     /// <param name="excluded">Folders never moved (the boxes' own, when they sit on the desktop).</param>
+    /// <param name="ruleFor">Checked first: the folder (and how to name the reason) a rule sends an item to.</param>
     public static List<PlannedMove> Plan(IEnumerable<(string Path, bool IsFolder)> items, Func<string, string?> folderFor,
-        Func<string, bool> exists, bool includeFolders, ICollection<string>? excluded = null)
+        Func<string, bool> exists, bool includeFolders, ICollection<string>? excluded = null,
+        Func<string, bool, (string Folder, string Label)?>? ruleFor = null)
     {
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var moves = new List<PlannedMove>();
@@ -23,8 +25,16 @@ public static class DesktopOrganizer
             var name = Path.GetFileName(path);
             if (name.Length == 0 || FileCategories.IsTransient(name)) continue;
             if (isFolder && (!includeFolders || excluded?.Any(e => SamePath(e, path) || IsInside(e, path)) == true)) continue;
-            var category = FileCategories.Of(name, isFolder);
-            if (folderFor(category) is not { } folder || SamePath(folder, Path.GetDirectoryName(path) ?? "")) continue;
+            string category;
+            string? folder;
+            if (ruleFor?.Invoke(path, isFolder) is { } rule)
+                (folder, category) = (rule.Folder, rule.Label);
+            else
+            {
+                category = FileCategories.Of(name, isFolder);
+                folder = folderFor(category);
+            }
+            if (folder is null || SamePath(folder, Path.GetDirectoryName(path) ?? "")) continue;
             if (isFolder && IsInside(path, folder)) continue;
             var target = FreeName(folder, name, isFolder, p => exists(p) || taken.Contains(p));
             taken.Add(target);

@@ -9,7 +9,7 @@ namespace PCustom.App.Desk;
 /// <summary>Small dark dialogs in the cards' style: a question, a notice, or a name to type.</summary>
 internal static class DarkDialog
 {
-    private static readonly Brush Blue = Frozen(Color.FromRgb(0x3D, 0x7E, 0xF0));
+    internal static readonly Brush Blue = Frozen(Color.FromRgb(0x3D, 0x7E, 0xF0));
     private static readonly Brush Red = Frozen(Color.FromRgb(0xC4, 0x3B, 0x3B));
 
     /// <summary>True when the main button was chosen.</summary>
@@ -65,7 +65,7 @@ internal static class DarkDialog
         return result;
     }
 
-    private static (Window Window, StackPanel Body, StackPanel Buttons) Frame(Window? owner, string title)
+    internal static (Window Window, StackPanel Body, StackPanel Buttons) Frame(Window? owner, string title)
     {
         var heading = new TextBlock
         {
@@ -110,13 +110,13 @@ internal static class DarkDialog
         return (window, body, buttons);
     }
 
-    private static TextBlock Text(string text) => new()
+    internal static TextBlock Text(string text) => new()
     {
         Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, LineHeight = 18,
         Foreground = (Brush)Application.Current.FindResource("TextSubtle"),
     };
 
-    private static Button Button(string label, bool main, Brush? fill, Action click)
+    internal static Button Button(string label, bool main, Brush? fill, Action click)
     {
         var button = new Button
         {
@@ -129,7 +129,7 @@ internal static class DarkDialog
         return button;
     }
 
-    private static SolidColorBrush Frozen(Color c)
+    internal static SolidColorBrush Frozen(Color c)
     {
         var b = new SolidColorBrush(c);
         b.Freeze();

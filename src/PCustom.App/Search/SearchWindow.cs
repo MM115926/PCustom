@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ManagedShell.ShellFolders;
+using PCustom.Core.Search;
 using PCustom.Core.Settings;
 
 namespace PCustom.App.Search;
@@ -17,6 +18,7 @@ internal sealed class SearchWindow : Window
 {
     private const int MaxShown = 12;
     private readonly AppSettings _settings;
+    private readonly SettingsStore _store;
     private readonly TextBox _box = new()
     {
         FontSize = 18, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(4, 6, 4, 6),
@@ -31,9 +33,10 @@ internal sealed class SearchWindow : Window
     private CancellationTokenSource? _filesCancel;
     private int _generation;
 
-    public SearchWindow(AppSettings settings)
+    public SearchWindow(AppSettings settings, SettingsStore store)
     {
         _settings = settings;
+        _store = store;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -88,7 +91,7 @@ internal sealed class SearchWindow : Window
     public void Present()
     {
         _box.Text = "";
-        Render();
+        Search();
         PCustom.App.Interop.Native.GetCursorPos(out var p);
         var monitors = PCustom.App.Interop.Monitors.Enumerate();
         if (monitors.Count > 0)
@@ -121,14 +124,49 @@ internal sealed class SearchWindow : Window
                 break;
             case Key.Enter when _results.Count > 0:
                 var chosen = _results[Math.Clamp(_index, 0, _results.Count - 1)];
+                if (chosen.Kind == ResultKind.History)
+                {
+                    Recall(chosen.Title);
+                    break;
+                }
+                Remember();
                 Hide();
                 if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && chosen.Path is { } path) SearchSources.Reveal(path);
                 else chosen.Open();
+                break;
+            case Key.Delete when _box.Text.Length == 0 && _results.Count > 0 && _results[Math.Clamp(_index, 0, _results.Count - 1)].Kind == ResultKind.History:
+                _settings.Search.History.Remove(_results[Math.Clamp(_index, 0, _results.Count - 1)].Title);
+                Save();
+                Search();
                 break;
             default:
                 return;
         }
         e.Handled = true;
+    }
+
+    private void Recall(string query)
+    {
+        _box.Text = query;
+        _box.CaretIndex = query.Length;
+    }
+
+    private void Remember()
+    {
+        _settings.Search.Remember(_box.Text);
+        Save();
+    }
+
+    private void Save()
+    {
+        try
+        {
+            _store.Save(_settings);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            PCustom.App.Diagnostics.Log.Error("search: settings save", ex);
+        }
     }
 
     private void Move(int step)
@@ -146,19 +184,55 @@ internal sealed class SearchWindow : Window
         _index = 0;
         if (query.Trim().Length == 0)
         {
-            _results = new List<SearchResult>();
+            // Recent searches: Enter puts one back in the box, Delete forgets it.
+            _results = (_settings.Search.History ?? new List<string>())
+                .Select(h => new SearchResult(ResultKind.History, h, "Búsqueda reciente", 0, () => { }, Glyph: "")).ToList();
             Render();
             return;
         }
         _results = SearchSources.Quick(query, _settings.Todos, _settings.Launcher.Note ?? "");
+        var converted = Conversion(query);
+        if (converted is not null) _results.Insert(0, converted);
         _results.Add(SearchSources.Web(query));
         Render();
-        _status.Text = "";
-        if (query.Trim().Length >= 2 && PCustom.Core.Search.Calculator.TryEvaluate(query) is null)
+        if (_status.Text != "Buscando el cambio…") _status.Text = "";
+        if (query.Trim().Length >= 2 && PCustom.Core.Search.Calculator.TryEvaluate(query) is null && converted is null && Converter.Parse(query) is null)
         {
             _status.Text = "Buscando archivos…";
             _debounce.Start();
         }
+    }
+
+    // "10 km a mi", "20 usd en eur": the result on top (currencies once the rates are in).
+    private SearchResult? Conversion(string query)
+    {
+        _status.Text = "";
+        if (Converter.Parse(query) is not { } q) return null;
+        string? text;
+        var detail = "Enter copia el resultado";
+        if (Converter.IsMoney(q))
+        {
+            if (Rates.Cached is not { } rates)
+            {
+                _status.Text = "Buscando el cambio…";
+                _ = WaitForRates(query);
+                return null;
+            }
+            text = Converter.Money(q, rates);
+            if (Rates.Date.Length > 0) detail = $"Cambio del BCE del {Rates.Date} · {detail}";
+        }
+        else text = Converter.ConvertUnits(q);
+        if (text is null) return null;
+        var value = text[(text.IndexOf("= ", StringComparison.Ordinal) + 2)..];
+        return new SearchResult(ResultKind.Calc, text, detail, 2000, () => Clipboard.SetText(value), Glyph: "");
+    }
+
+    private async Task WaitForRates(string query)
+    {
+        var rates = await Rates.Load();
+        if (query != _box.Text) return;
+        if (rates is null) _status.Text = "No se pudo consultar el cambio (¿sin conexión?).";
+        else Search();
     }
 
     // Files come from Windows' index on a worker thread; a newer keystroke drops older answers.
@@ -181,7 +255,8 @@ internal sealed class SearchWindow : Window
     private void Render()
     {
         _list.Children.Clear();
-        if (_box.Text.Trim().Length == 0) _status.Text = "Enter abre · Ctrl+Enter muestra el archivo en su carpeta · Esc cierra";
+        if (_box.Text.Trim().Length == 0)
+            _status.Text = _results.Count > 0 ? "Enter repite la búsqueda · Supr la olvida · Esc cierra" : "Enter abre · Ctrl+Enter muestra el archivo en su carpeta · Esc cierra";
         for (var i = 0; i < Math.Min(_results.Count, MaxShown); i++) _list.Children.Add(Row(_results[i], i == _index, i));
     }
 
@@ -218,6 +293,12 @@ internal sealed class SearchWindow : Window
         };
         border.MouseLeftButtonUp += (_, _) =>
         {
+            if (r.Kind == ResultKind.History)
+            {
+                Recall(r.Title);
+                return;
+            }
+            Remember();
             Hide();
             r.Open();
         };

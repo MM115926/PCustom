@@ -8,25 +8,32 @@ using PCustom.App.Interop;
 namespace PCustom.App.Desk;
 
 /// <summary>
-/// "Caja de PCustom" in the desktop's right-click "New" menu. Explorer creates an empty .abox file;
-/// PCustom removes it at once and makes a box there instead, asking for its name. The entry exists
-/// only while PCustom runs (it is removed on the way out), so it never leaves files nobody handles.
+/// An entry of the desktop's right-click "New" menu ("Caja de PCustom", "Nota de PCustom"). Explorer
+/// creates an empty file of that kind; PCustom removes it at once and makes a box (asking its name)
+/// or a note there instead. The entry exists only while PCustom runs (it is removed on the way out),
+/// so it never leaves files nobody handles.
 /// </summary>
 internal sealed class DesktopNewEntry
 {
-    // Explorer lists "New" entries by extension after its fixed Folder and Shortcut: ".abox" comes first.
-    private const string Extension = ".abox";
-    private const string OldExtension = ".pcbox";
-    private const string ProgId = "PCustom.Caja";
-    private const string Label = "Caja de PCustom";
+    /// <summary>What an entry makes. Explorer lists "New" entries by extension after its fixed Folder and Shortcut, so these come first.</summary>
+    public sealed record Kind(string Extension, string ProgId, string Label, string Icon, string? OldExtension);
+
+    public static readonly Kind Box = new(".abox", "PCustom.Caja", "Caja de PCustom", "Box.ico", ".pcbox");
+    public static readonly Kind Note = new(".abpnote", "PCustom.Nota", "Nota de PCustom", "Note.ico", null);
+
     private const int ShcneAssocChanged = 0x08000000;
 
     private readonly DeskHost _host;
+    private readonly Kind _kind;
     private FileSystemWatcher? _watcher;
     private bool _registered;
     private bool _asking;
 
-    public DesktopNewEntry(DeskHost host) => _host = host;
+    public DesktopNewEntry(DeskHost host, Kind kind)
+    {
+        _host = host;
+        _kind = kind;
+    }
 
     public void Apply(bool on)
     {
@@ -42,8 +49,8 @@ internal sealed class DesktopNewEntry
         _registered = false;
         try
         {
-            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{Extension}", throwOnMissingSubKey: false);
-            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{ProgId}", throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{_kind.Extension}", throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{_kind.ProgId}", throwOnMissingSubKey: false);
             SHChangeNotify(ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -58,24 +65,25 @@ internal sealed class DesktopNewEntry
         {
             try
             {
-                Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{OldExtension}", throwOnMissingSubKey: false);
-                using (var ext = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{Extension}"))
+                if (_kind.OldExtension is { } old)
+                    Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{old}", throwOnMissingSubKey: false);
+                using (var ext = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{_kind.Extension}"))
                 {
-                    ext.SetValue("", ProgId);
+                    ext.SetValue("", _kind.ProgId);
                     using var shellNew = ext.CreateSubKey("ShellNew");
                     shellNew.SetValue("NullFile", "");
                 }
-                using (var prog = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgId}"))
+                using (var prog = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{_kind.ProgId}"))
                 {
-                    prog.SetValue("", Label);
-                    prog.SetValue("FriendlyTypeName", Label);
-                    var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "Box.ico");
+                    prog.SetValue("", _kind.Label);
+                    prog.SetValue("FriendlyTypeName", _kind.Label);
+                    var ico = Path.Combine(AppContext.BaseDirectory, "Assets", _kind.Icon);
                     using var icon = prog.CreateSubKey("DefaultIcon");
                     icon.SetValue("", File.Exists(ico) ? $"\"{ico}\"" : $"\"{Environment.ProcessPath}\",0");
                 }
                 SHChangeNotify(ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
                 _registered = true;
-                Log.Info("desk: new entry on");
+                Log.Info($"desk: new entry {_kind.Extension} on");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
@@ -84,7 +92,7 @@ internal sealed class DesktopNewEntry
         }
         if (_watcher is null && Directory.Exists(DeskHost.DesktopFolder))
         {
-            _watcher = new FileSystemWatcher(DeskHost.DesktopFolder, "*" + Extension) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName };
+            _watcher = new FileSystemWatcher(DeskHost.DesktopFolder, "*" + _kind.Extension) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName };
             _watcher.Created += (_, e) => Arrived(e.FullPath);
             _watcher.Renamed += (_, e) => Arrived(e.FullPath);
             _watcher.EnableRaisingEvents = true;
@@ -94,7 +102,7 @@ internal sealed class DesktopNewEntry
     private void Arrived(string path) =>
         Application.Current?.Dispatcher.InvokeAsync(async () =>
         {
-            if (!path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)) return;
+            if (!path.EndsWith(_kind.Extension, StringComparison.OrdinalIgnoreCase)) return;
             Native.GetCursorPos(out var at);
             // Explorer still holds the new file for a moment (it is about to let you rename it).
             for (var i = 0; i < 20 && File.Exists(path); i++)
@@ -112,6 +120,11 @@ internal sealed class DesktopNewEntry
             _asking = true;
             try
             {
+                if (_kind == Note)
+                {
+                    _host.NewNote(at.X, at.Y);
+                    return;
+                }
                 var title = DarkDialog.Ask(null, "Nueva caja", "Caja", 4, "Crear");
                 if (string.IsNullOrWhiteSpace(title)) return;
                 try

@@ -31,11 +31,29 @@ public sealed class DeskSettings
     /// <summary>Category (see <see cref="FileCategories"/>) → the box its files go to.</summary>
     public Dictionary<string, string> CategoryBoxes { get; set; } = new();
 
+    /// <summary>Rules checked before the categories when organizing: the first that matches decides the box.</summary>
+    public List<BoxRule> Rules { get; set; } = new();
+
+    /// <summary>A double click on an empty spot of the desktop hides (or shows again) its icons and the boxes.</summary>
+    public bool DoubleClickHides { get; set; } = true;
+
+    /// <summary>Icons and boxes hidden by that double click.</summary>
+    public bool Hidden { get; set; }
+
+    /// <summary>Snap boxes to each other and to the screen edges while moving them.</summary>
+    public bool Snap { get; set; } = true;
+
+    public List<NoteSettings> Notes { get; set; } = new();
+
     /// <summary>Repairs hand-edited or corrupt values in place.</summary>
     public void Normalize()
     {
         Boxes ??= new List<BoxSettings>();
         CategoryBoxes ??= new Dictionary<string, string>();
+        Rules ??= new List<BoxRule>();
+        Notes ??= new List<NoteSettings>();
+        Notes.RemoveAll(n => n is null || string.IsNullOrWhiteSpace(n.Id));
+        foreach (var n in Notes) n.Normalize();
         Boxes.RemoveAll(b => b is null || string.IsNullOrWhiteSpace(b.Id) || string.IsNullOrWhiteSpace(b.Folder));
         var seen = new HashSet<string>();
         Boxes.RemoveAll(b => !seen.Add(b.Id));
@@ -45,6 +63,7 @@ public sealed class DeskSettings
         OrganizeDelaySeconds = Math.Clamp(OrganizeDelaySeconds, MinOrganizeDelaySeconds, MaxOrganizeDelaySeconds);
         foreach (var key in CategoryBoxes.Where(p => !seen.Contains(p.Value)).Select(p => p.Key).ToList())
             CategoryBoxes.Remove(key);
+        Rules.RemoveAll(r => r is null || !seen.Contains(r.BoxId ?? "") || string.IsNullOrWhiteSpace(r.Value) || !Enum.IsDefined(r.Kind));
     }
 
     public BoxSettings? Find(string? id) => id is null ? null : Boxes.FirstOrDefault(b => b.Id == id);
@@ -95,6 +114,19 @@ public sealed class BoxSettings
     /// <summary>This box's own background picture (instead of the one for every card).</summary>
     public string? Image { get; set; }
 
+    public BoxSort Sort { get; set; } = BoxSort.Name;
+
+    public bool SortDescending { get; set; }
+
+    /// <summary>Rows with name, date and size instead of icons.</summary>
+    public bool ListView { get; set; }
+
+    /// <summary>Only recent files of the folder (for "Descargas de hoy" and the like).</summary>
+    public BoxFilter Filter { get; set; }
+
+    /// <summary>Where the box was for each set of monitors (see <see cref="BoxLayouts.Key"/>).</summary>
+    public Dictionary<string, BoxSpot> Spots { get; set; } = new();
+
     public void Normalize()
     {
         Title = string.IsNullOrWhiteSpace(Title) ? "Caja" : Title.Trim();
@@ -104,5 +136,10 @@ public sealed class BoxSettings
         Height = double.IsFinite(Height) ? Math.Clamp(Height, MinHeight, MaxSide) : 240;
         IconSize = double.IsFinite(IconSize) ? Math.Clamp(IconSize, MinIconSize, MaxIconSize) : 48;
         if (GroupOf == Id) GroupOf = null;
+        if (!Enum.IsDefined(Sort)) Sort = BoxSort.Name;
+        if (!Enum.IsDefined(Filter)) Filter = BoxFilter.All;
+        Spots ??= new Dictionary<string, BoxSpot>();
+        foreach (var key in Spots.Where(p => p.Value is null).Select(p => p.Key).ToList()) Spots.Remove(key);
+        foreach (var spot in Spots.Values) spot.Normalize();
     }
 }

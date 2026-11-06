@@ -15,13 +15,15 @@ internal sealed class SearchHost
     private const int HotkeyId = 0x5C01;
     private const uint ModNoRepeat = 0x4000;
     private readonly AppSettings _settings;
+    private readonly SettingsStore _store;
     private HwndSource? _source;
     private HotkeyCombo? _registered;
     private SearchWindow? _window;
 
-    public SearchHost(AppSettings settings)
+    public SearchHost(AppSettings settings, SettingsStore store)
     {
         _settings = settings;
+        _store = store;
         Current = this;
     }
 
@@ -86,7 +88,7 @@ internal sealed class SearchHost
     /// <summary>Opens the search box (also from a debug flag).</summary>
     public void Open()
     {
-        _window ??= new SearchWindow(_settings);
+        _window ??= new SearchWindow(_settings, _store);
         _window.Present();
     }
 

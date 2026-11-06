@@ -127,7 +127,7 @@ public partial class App : Application
         _updater = new PCustom.App.Updates.Updater(settings, store);
         _updater.Start();
 
-        _search = new PCustom.App.Search.SearchHost(settings);
+        _search = new PCustom.App.Search.SearchHost(settings, store);
         window.SettingsChanged += _search.Apply;
         _search.Apply();
 

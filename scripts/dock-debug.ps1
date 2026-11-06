@@ -11,6 +11,10 @@
 #   search-spo, search-configuracion, search-calc (2+3*4), search-notas  one-shot: open the search box with that text   search-snap  one-shot: render it to logs/snap-search.png
 #   settings-reimport   import the current settings again (PCustom restarts)
 #   desk-menu-<id> / desk-folder-menu-<id> / desk-menu-snap-<id> / desk-menu-close-<id> / desk-fold-<id>
+#   desk-list-<id> (icons/list view) / desk-rename-<id> + desk-rename-cancel-<id> (inline rename, no change) / desk-rules-<id>
+#   desk-toggle (hide or show icons, boxes, notes) / desk-new-note / desk-icons-state
+#   note-snap-<id> / note-menu-<id> / note-menu-snap-<id> / note-menu-close-<id> / note-delete-<id> (only an empty note)
+#   search-km, search-usd, search-apagar, search-descargas, search-vacio (history)
 param([Parameter(Mandatory)][string]$Flag, [switch]$Remove, [switch]$Unpackaged)
 $ErrorActionPreference = 'Stop'
 $plain = Join-Path $env:LOCALAPPDATA 'PCustom\debug'

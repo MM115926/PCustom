@@ -151,6 +151,9 @@
                     </WrapPanel>
                     <CheckBox x:Name="DeskHoverToggle" Content="Las cajas plegadas se abren al pasar el ratón" Click="OnChanged"/>
                     <TextBlock Style="{StaticResource Note}" Text="Si no, se abren con un clic en el título. Agrupa cajas en pestañas desde el clic derecho del título; la rueda o Ctrl+Tab cambian de pestaña."/>
+                    <CheckBox x:Name="DeskDoubleClickToggle" Content="Doble clic en un hueco del escritorio oculta o muestra iconos, cajas y notas" Click="OnChanged"/>
+                    <CheckBox x:Name="DeskSnapToggle" Content="Cajas magnéticas: se pegan a otras cajas y a los bordes al moverlas" Click="OnChanged"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Mantén Alt al arrastrar para moverla libre. Las cajas recuerdan su sitio para cada combinación de pantallas."/>
                     <CheckBox x:Name="DeskAutoToggle" Content="Ordenar solos los archivos nuevos del escritorio" Click="OnChanged"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                         <TextBlock Style="{StaticResource Note}" Text="Esperan sin cambios" Margin="0,0,6,0"/>

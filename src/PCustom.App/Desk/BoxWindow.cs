@@ -31,6 +31,8 @@ namespace PCustom.App.Desk;
 internal sealed class BoxWindow : Window
 {
     private const int WmWindowPosChanging = 0x0046;
+    private const int WmMoving = 0x0216;
+    private const int VkMenu = 0x12;
     private const uint SwpNoZOrder = 0x0004;
     private const int GwlpHwndParent = -8;
     private static readonly IntPtr HwndBottom = new(1);
@@ -51,7 +53,17 @@ internal sealed class BoxWindow : Window
         FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(4, 0, 2, 0), Cursor = Cursors.Hand, ToolTip = "Plegar o desplegar",
     };
-    private readonly WrapPanel _items = new() { Margin = new Thickness(4, 2, 4, 4) };
+    private Panel _items = new WrapPanel { Margin = new Thickness(4, 2, 4, 4) };
+    private readonly Canvas _bandLayer = new() { IsHitTestVisible = false };
+    private readonly System.Windows.Shapes.Rectangle _band = new()
+    {
+        Visibility = Visibility.Collapsed, StrokeThickness = 1, RadiusX = 3, RadiusY = 3,
+        Fill = Frozen(Color.FromArgb(0x30, 0x3D, 0x7E, 0xF0)), Stroke = Frozen(Color.FromArgb(0xAA, 0x3D, 0x7E, 0xF0)),
+    };
+    private Point? _bandFrom;
+    private HashSet<string> _bandBase = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TextBlock> _names = new(StringComparer.OrdinalIgnoreCase);
+    private bool _renaming;
     private readonly ScrollViewer _scroll;
     private readonly TextBlock _empty = new()
     {
@@ -105,6 +117,8 @@ internal sealed class BoxWindow : Window
         };
         _body.Children.Add(_scroll);
         _body.Children.Add(_empty);
+        _bandLayer.Children.Add(_band);
+        _body.Children.Add(_bandLayer);
         _grip.Style = (Style)Application.Current.FindResource("BoxGrip");
         _body.Children.Add(_grip);
         var layout = new DockPanel();
@@ -151,26 +165,37 @@ internal sealed class BoxWindow : Window
             e.Handled = true;
             ShowFolderMenu();
         };
-        _body.MouseLeftButtonDown += (_, e) =>
-        {
-            if (e.Handled) return;
-            _selected.Clear();
-            Highlight();
-            TakeKeyboard();
-        };
+        _body.MouseLeftButtonDown += OnBodyDown;
+        _body.MouseMove += OnBodyMove;
+        _body.MouseLeftButtonUp += (_, _) => EndBand();
+        _body.LostMouseCapture += (_, _) => EndBand();
         _body.DragOver += OnDragOver;
         _body.Drop += OnDrop;
         KeyDown += OnKey;
         _refresh.Tick += (_, _) =>
         {
             _refresh.Stop();
-            RenderItems();
+            // Not under the name being typed; it renders once the rename ends.
+            if (!_renaming) RenderItems();
         };
         _pointer.Tick += (_, _) => OnPointer();
         Focusable = true;
     }
 
     public string LeaderId => _leader.Id;
+
+    public void SetShown(bool shown)
+    {
+        if (!shown) _preview.Dismiss();
+        Visibility = shown ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    /// <summary>The window on screen, in device pixels.</summary>
+    public Native.RECT ScreenRect()
+    {
+        Native.GetWindowRect(_hwnd, out var r);
+        return r;
+    }
 
     private BoxSettings Active => BoxGroups.Active(_host.Desk.Boxes, _leader);
 
@@ -204,6 +229,7 @@ internal sealed class BoxWindow : Window
     public void Refresh()
     {
         if (_hwnd == IntPtr.Zero) return;
+        _host.RestoreLayout(_leader);
         ApplyLook();
         RenderTabs();
         OpenFolder(Active.Folder);
@@ -223,11 +249,47 @@ internal sealed class BoxWindow : Window
                 Marshal.StructureToPtr(pos, lParam, false);
             }
         }
+        else if (msg == WmMoving && _host.Desk.Snap && (TaskbarNative.GetAsyncKeyState(VkMenu) & 0x8000) == 0)
+        {
+            var r = Marshal.PtrToStructure<Native.RECT>(lParam);
+            if (SnapRect(ref r))
+            {
+                Marshal.StructureToPtr(r, lParam, false);
+                handled = true;
+                return new IntPtr(1);
+            }
+        }
         else if (msg == Native.WM_DISPLAYCHANGE || (msg == Native.WM_SETTINGCHANGE && wParam == Native.SPI_SETWORKAREA))
         {
-            Dispatcher.InvokeAsync(Place);
+            // Another set of monitors: back to where the box was for it.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (_host.RestoreLayout(_leader)) ApplyFold();
+                Place();
+            });
         }
         return IntPtr.Zero;
+    }
+
+    // Magnetic edges: near another box or the screen's edge, the dragged box sticks to it (Alt drags freely).
+    private bool SnapRect(ref Native.RECT r)
+    {
+        var w = r.Right - r.Left;
+        var h = r.Bottom - r.Top;
+        var cx = r.Left + w / 2;
+        var cy = r.Top + Math.Min(h / 2, 15);
+        var m = Monitors.Enumerate().FirstOrDefault(a => cx >= a.WorkArea.Left && cx < a.WorkArea.Right && cy >= a.WorkArea.Top && cy < a.WorkArea.Bottom);
+        if (m is null) return false;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var wa = m.WorkArea;
+        var (left, top) = BoxSnap.Snap(new BoxSnap.Rect(r.Left, r.Top, w, h),
+            _host.OtherBoxRects(this).Select(o => new BoxSnap.Rect(o.Left, o.Top, o.Right - o.Left, o.Bottom - o.Top)),
+            new BoxSnap.Rect(wa.Left, wa.Top, wa.Right - wa.Left, wa.Bottom - wa.Top), 14 * scale, 8 * scale);
+        var x = (int)Math.Round(left);
+        var y = (int)Math.Round(top);
+        if (x == r.Left && y == r.Top) return false;
+        (r.Left, r.Top, r.Right, r.Bottom) = (x, y, x + w, y + h);
+        return true;
     }
 
     // ---- Tabs ----
@@ -315,23 +377,96 @@ internal sealed class BoxWindow : Window
             _refresh.Start();
         });
 
-    private List<ShellFile> Files() =>
-        _folder is null ? new List<ShellFile>()
-            : _folder.Files.ToList().Where(f => f is not null)
-                .OrderByDescending(f => f.IsFolder).ThenBy(f => f.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
+    // The box's files in its order, without what its filter leaves out.
+    private List<(ShellFile File, BoxEntry Entry)> Files()
+    {
+        if (_folder is null) return new();
+        var box = Active;
+        var all = _folder.Files.ToList().Where(f => f is not null).Select(f => (File: f, Entry: EntryOf(f))).ToList();
+        return BoxOrder.Arrange(all, x => x.Entry, box.Sort, box.SortDescending, box.Filter, DateTime.Now);
+    }
+
+    private static BoxEntry EntryOf(ShellFile f)
+    {
+        try
+        {
+            if (f.IsFolder) return new BoxEntry(Path.GetFileName(f.Path), true, Directory.GetLastWriteTime(f.Path), 0);
+            var info = new FileInfo(f.Path);
+            return new BoxEntry(info.Name, false, info.LastWriteTime, info.Exists ? info.Length : 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new BoxEntry(f.DisplayName, f.IsFolder, DateTime.MinValue, 0);
+        }
+    }
 
     private void RenderItems()
     {
-        _items.Children.Clear();
+        var box = Active;
+        Panel panel = box.ListView ? new StackPanel { Margin = new Thickness(4, 2, 4, 4) } : new WrapPanel { Margin = new Thickness(4, 2, 4, 4) };
+        _names.Clear();
+        _hoverItem = null;
         var files = Files();
-        var icon = Active.IconSize;
-        foreach (var file in files) _items.Children.Add(ItemFor(file, icon));
-        _selected.RemoveWhere(p => files.All(f => !string.Equals(f.Path, p, StringComparison.OrdinalIgnoreCase)));
+        var icon = box.IconSize;
+        foreach (var (file, entry) in files) panel.Children.Add(box.ListView ? RowFor(file, entry) : ItemFor(file, icon));
+        _items = panel;
+        _scroll.Content = panel;
+        _selected.RemoveWhere(p => files.All(f => !string.Equals(f.File.Path, p, StringComparison.OrdinalIgnoreCase)));
         Highlight();
+        var total = _folder?.Files.Count ?? 0;
         _count.Text = files.Count == 0 ? "" : files.Count.ToString();
         _empty.Text = !Directory.Exists(_folderPath ?? "") ? "No se encuentra la carpeta.\nClic derecho en el título para cambiarla."
-            : files.Count == 0 ? "Arrastra archivos aquí" : "";
+            : files.Count > 0 ? ""
+            : total > 0 ? box.Filter == BoxFilter.Today ? "Nada de hoy todavía" : "Nada de esta semana"
+            : "Arrastra archivos aquí";
         _empty.Visibility = _empty.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // One line of the list view: icon, name, date, size.
+    private FrameworkElement RowFor(ShellFile file, BoxEntry entry)
+    {
+        var subtle = (Brush)Application.Current.FindResource("TextSubtle");
+        var image = new Image { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        image.SetBinding(Image.SourceProperty, new Binding(nameof(ShellItem.SmallIcon)) { Source = file, Mode = BindingMode.OneWay });
+        var name = new TextBlock { Text = file.DisplayName, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var when = new TextBlock
+        {
+            Text = entry.Modified == DateTime.MinValue ? "" : When(entry.Modified), FontSize = 10.5, Foreground = subtle,
+            Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        var size = new TextBlock
+        {
+            Text = entry.IsFolder ? "" : BoxOrder.Size(entry.Size), FontSize = 10.5, Foreground = subtle, MinWidth = 50,
+            TextAlignment = TextAlignment.Right, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(name, 1);
+        Grid.SetColumn(when, 2);
+        Grid.SetColumn(size, 3);
+        grid.Children.Add(image);
+        grid.Children.Add(name);
+        grid.Children.Add(when);
+        grid.Children.Add(size);
+        var item = new Border
+        {
+            Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(2, 1, 2, 1), CornerRadius = new CornerRadius(4),
+            Background = Brushes.Transparent, Child = grid, Tag = file,
+        };
+        _names[file.Path] = name;
+        Hook(item, file);
+        return item;
+    }
+
+    private static string When(DateTime t)
+    {
+        var es = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+        if (t.Date == DateTime.Today) return t.ToString("HH:mm", es);
+        if (t.Date == DateTime.Today.AddDays(-1)) return "ayer " + t.ToString("HH:mm", es);
+        return t.Year == DateTime.Today.Year ? t.ToString("d MMM", es) : t.ToString("dd/MM/yy", es);
     }
 
     private FrameworkElement ItemFor(ShellFile file, double icon)
@@ -351,6 +486,13 @@ internal sealed class BoxWindow : Window
             Width = icon + 36, Padding = new Thickness(4), Margin = new Thickness(2), CornerRadius = new CornerRadius(5),
             Background = Brushes.Transparent, Child = stack, Tag = file, ToolTip = null,
         };
+        _names[file.Path] = name;
+        Hook(item, file);
+        return item;
+    }
+
+    private void Hook(Border item, ShellFile file)
+    {
         item.MouseEnter += (_, _) =>
         {
             _hoverItem = item;
@@ -367,7 +509,48 @@ internal sealed class BoxWindow : Window
         item.MouseMove += OnItemMove;
         item.MouseLeftButtonUp += (_, _) => _pressItem = null;
         item.MouseRightButtonUp += OnItemRightClick;
-        return item;
+    }
+
+    // ---- Rubber-band selection on the empty part of the box ----
+
+    private void OnBodyDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled) return;
+        TakeKeyboard();
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) _selected.Clear();
+        Highlight();
+        _bandBase = new HashSet<string>(_selected, StringComparer.OrdinalIgnoreCase);
+        _bandFrom = e.GetPosition(_body);
+        _body.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnBodyMove(object sender, MouseEventArgs e)
+    {
+        if (_bandFrom is not { } from || e.LeftButton != MouseButtonState.Pressed) return;
+        var to = e.GetPosition(_body);
+        if (_band.Visibility != Visibility.Visible && Math.Abs(to.X - from.X) < DragThresholdPx && Math.Abs(to.Y - from.Y) < DragThresholdPx) return;
+        var rect = new Rect(from, to);
+        Canvas.SetLeft(_band, rect.X);
+        Canvas.SetTop(_band, rect.Y);
+        _band.Width = rect.Width;
+        _band.Height = rect.Height;
+        _band.Visibility = Visibility.Visible;
+        _selected.Clear();
+        _selected.UnionWith(_bandBase);
+        foreach (FrameworkElement item in _items.Children)
+        {
+            var bounds = item.TransformToAncestor(_body).TransformBounds(new Rect(item.RenderSize));
+            if (bounds.IntersectsWith(rect)) _selected.Add(((ShellFile)item.Tag).Path);
+        }
+        Highlight();
+    }
+
+    private void EndBand()
+    {
+        _bandFrom = null;
+        _band.Visibility = Visibility.Collapsed;
+        if (_body.IsMouseCaptured) _body.ReleaseMouseCapture();
     }
 
     private static readonly Brush HoverFill = Frozen(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
@@ -484,16 +667,59 @@ internal sealed class BoxWindow : Window
         }
     }
 
+    // In place, over the item's name: Enter or a click elsewhere keeps it, Esc leaves it as it was.
     private void Rename(string? path)
     {
-        if (path is null) return;
+        if (path is null || _renaming || !_names.TryGetValue(path, out var label) || label.Parent is not Panel holder) return;
         var isFolder = Directory.Exists(path);
         var current = Path.GetFileName(path);
-        _busy = true;
-        var name = TextPrompt.Ask(this, "Cambiar nombre", current, isFolder ? current.Length : Path.GetFileNameWithoutExtension(current).Length);
-        _busy = false;
-        if (string.IsNullOrWhiteSpace(name) || name == current) return;
-        var target = Path.Combine(Path.GetDirectoryName(path)!, name.Trim());
+        var edit = new TextBox
+        {
+            Text = current, FontSize = label.FontSize, Padding = new Thickness(1), BorderThickness = new Thickness(1),
+            Background = Frozen(Color.FromRgb(0x2B, 0x2B, 0x30)), Foreground = Brushes.White, CaretBrush = Brushes.White,
+            BorderBrush = Frozen(Color.FromRgb(0x3D, 0x7E, 0xF0)), SelectionBrush = Frozen(Color.FromRgb(0x3D, 0x7E, 0xF0)),
+            TextWrapping = label.TextWrapping, TextAlignment = label.TextAlignment, Margin = label.Margin, MaxHeight = 60,
+        };
+        Grid.SetColumn(edit, Grid.GetColumn(label));
+        holder.Children.Insert(holder.Children.IndexOf(label) + 1, edit);
+        label.Visibility = Visibility.Collapsed;
+        _renaming = true;
+        _preview.Dismiss();
+        var done = false;
+        void Finish(bool keep)
+        {
+            if (done) return;
+            done = true;
+            var name = edit.Text.Trim();
+            holder.Children.Remove(edit);
+            label.Visibility = Visibility.Visible;
+            _renaming = false;
+            if (keep && name.Length > 0 && name != current) Move(path, name, isFolder);
+            _refresh.Stop();
+            _refresh.Start();
+        }
+        edit.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) Finish(true);
+            else if (e.Key == Key.Escape) Finish(false);
+            else return;
+            e.Handled = true;
+            TakeKeyboard();
+        };
+        edit.LostKeyboardFocus += (_, _) => Finish(true);
+        TakeKeyboard();
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (done) return;
+            edit.Focus();
+            Keyboard.Focus(edit);
+            edit.Select(0, isFolder ? current.Length : Path.GetFileNameWithoutExtension(current).Length);
+        }, DispatcherPriority.Input);
+    }
+
+    private void Move(string path, string name, bool isFolder)
+    {
+        var target = Path.Combine(Path.GetDirectoryName(path)!, name);
         try
         {
             if (isFolder) Directory.Move(path, target);
@@ -516,6 +742,7 @@ internal sealed class BoxWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (e.OriginalSource is TextBox) return;
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         if (ctrl && e.Key == Key.Tab)
         {
@@ -536,7 +763,7 @@ internal sealed class BoxWindow : Window
                 DeskFiles.Recycle(files.Select(f => f.Path));
                 break;
             case Key.A when ctrl:
-                foreach (var f in Files()) _selected.Add(f.Path);
+                foreach (var f in Files()) _selected.Add(f.File.Path);
                 Highlight();
                 break;
             case Key.C when ctrl && files.Count > 0:
@@ -631,6 +858,56 @@ internal sealed class BoxWindow : Window
             shape.Items.Add(choice);
         }
         menu.Items.Add(shape);
+        var sort = new MenuItem { Header = "Ordenar por" };
+        foreach (var (label, key) in new[] { ("Nombre", BoxSort.Name), ("Fecha de modificación", BoxSort.Date), ("Tipo", BoxSort.Type), ("Tamaño", BoxSort.Size) })
+        {
+            var choice = Item(label, () =>
+            {
+                box.Sort = key;
+                SaveView();
+            });
+            choice.IsChecked = box.Sort == key;
+            sort.Items.Add(choice);
+        }
+        sort.Items.Add(new Separator());
+        var descending = Item("Al revés", () =>
+        {
+            box.SortDescending = !box.SortDescending;
+            SaveView();
+        });
+        descending.IsChecked = box.SortDescending;
+        sort.Items.Add(descending);
+        menu.Items.Add(sort);
+        var view = new MenuItem { Header = "Vista" };
+        foreach (var (label, list) in new[] { ("Iconos", false), ("Lista", true) })
+        {
+            var choice = Item(label, () =>
+            {
+                box.ListView = list;
+                SaveView();
+            });
+            choice.IsChecked = box.ListView == list;
+            view.Items.Add(choice);
+        }
+        menu.Items.Add(view);
+        var show = new MenuItem { Header = "Mostrar" };
+        foreach (var (label, filter) in new[] { ("Todo", BoxFilter.All), ("Solo lo de hoy", BoxFilter.Today), ("Lo de los últimos 7 días", BoxFilter.Week) })
+        {
+            var choice = Item(label, () =>
+            {
+                box.Filter = filter;
+                SaveView();
+            });
+            choice.IsChecked = box.Filter == filter;
+            show.Items.Add(choice);
+        }
+        menu.Items.Add(show);
+        menu.Items.Add(Item("Reglas…", () =>
+        {
+            _busy = true;
+            RulesWindow.Edit(this, _host, box);
+            _busy = false;
+        }));
         var active = Active;
         menu.Items.Add(Item("Imagen de fondo…", () =>
         {
@@ -674,6 +951,23 @@ internal sealed class BoxWindow : Window
         menu.Items.Add(Item("Cambiar la carpeta…", () => _host.ChooseFolder(box, this)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Nueva caja…", NewBox));
+        var special = new MenuItem { Header = "Nueva caja especial" };
+        foreach (var (title, folder, filter) in DeskHost.Specials())
+        {
+            var choice = Item(title, () =>
+            {
+                _host.SpecialBox(title, folder, filter);
+                _host.Changed();
+            });
+            choice.IsEnabled = Directory.Exists(folder);
+            special.Items.Add(choice);
+        }
+        menu.Items.Add(special);
+        menu.Items.Add(Item("Nueva nota", () =>
+        {
+            Native.GetCursorPos(out var p);
+            _host.NewNote(p.X, p.Y);
+        }));
         menu.Items.Add(Item("Quitar la caja", () =>
         {
             var note = box.Managed ? $"Sus archivos no se borran: se quedan en\n{box.Folder}" : "La carpeta y sus archivos no se tocan.";
@@ -697,7 +991,7 @@ internal sealed class BoxWindow : Window
     }
 
     // The dark card style, all the way down the submenus.
-    private static void Dress(ItemsControl menu)
+    internal static void Dress(ItemsControl menu)
     {
         if (menu is ContextMenu context) context.Style = (Style)Application.Current.FindResource("CardMenu");
         foreach (var child in menu.Items)
@@ -709,6 +1003,12 @@ internal sealed class BoxWindow : Window
                 Dress(item);
             }
         }
+    }
+
+    private void SaveView()
+    {
+        _host.Save();
+        RenderItems();
     }
 
     private void NewBox()
@@ -738,7 +1038,7 @@ internal sealed class BoxWindow : Window
         _leader.Width = Math.Round(w);
         _leader.Height = Math.Round(h);
         _leader.Collapsed = false;
-        _host.Save();
+        _host.RememberLayout(_leader);
         _peek = false;
         ApplyFold();
     }
@@ -808,7 +1108,7 @@ internal sealed class BoxWindow : Window
     {
         _leader.Width = Math.Round(Width);
         _leader.Height = Math.Round(Height);
-        _host.Save();
+        _host.RememberLayout(_leader);
     }
 
     private void SetCollapsed(bool collapsed)
@@ -896,7 +1196,7 @@ internal sealed class BoxWindow : Window
         _leader.Monitor = m.DeviceName;
         _leader.X = Math.Clamp((r.Left - wa.Left) / (double)Math.Max(1, wa.Right - wa.Left), 0, 0.98);
         _leader.Y = Math.Clamp((r.Top - wa.Top) / (double)Math.Max(1, wa.Bottom - wa.Top), 0, 0.98);
-        _host.Save();
+        _host.RememberLayout(_leader);
     }
 
     // ---- Pointer: capsule opening on hover, preview with Ctrl ----
@@ -943,6 +1243,15 @@ internal sealed class BoxWindow : Window
         if (DebugFlags.Consume($"desk-menu-snap-{_leader.Id}") && _lastMenu is { IsOpen: true } open) DebugSnap.Save(open, $"menu-{_leader.Id}");
         if (DebugFlags.Consume($"desk-menu-close-{_leader.Id}") && _lastMenu is not null) _lastMenu.IsOpen = false;
         if (DebugFlags.Consume($"desk-fold-{_leader.Id}")) SetCollapsed(!_leader.Collapsed);
+        if (DebugFlags.Consume($"desk-list-{_leader.Id}"))
+        {
+            Active.ListView = !Active.ListView;
+            SaveView();
+        }
+        if (DebugFlags.Consume($"desk-rename-{_leader.Id}") && _items.Children.Count > 0)
+            Rename(((ShellFile)((FrameworkElement)_items.Children[0]).Tag).Path);
+        if (DebugFlags.Consume($"desk-rename-cancel-{_leader.Id}")) TakeKeyboard();
+        if (DebugFlags.Consume($"desk-rules-{_leader.Id}")) RulesWindow.Edit(this, _host, Active);
         if (DebugFlags.Consume($"desk-preview-hide-{_leader.Id}"))
         {
             _debugPreview = false;
