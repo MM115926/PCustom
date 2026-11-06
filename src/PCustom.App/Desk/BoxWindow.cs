@@ -501,7 +501,7 @@ internal sealed class BoxWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            MessageBox.Show(this, $"No se pudo cambiar el nombre: {ex.Message}", "PCustom", MessageBoxButton.OK, MessageBoxImage.Warning);
+            DarkDialog.Inform(this, "No se pudo cambiar el nombre", ex.Message);
         }
     }
 
@@ -667,10 +667,11 @@ internal sealed class BoxWindow : Window
         menu.Items.Add(Item("Nueva caja…", NewBox));
         menu.Items.Add(Item("Quitar la caja", () =>
         {
-            var note = box.Managed ? $"\n\nSus archivos se quedan en:\n{box.Folder}" : "\n\nLa carpeta y sus archivos no se tocan.";
-            if (MessageBox.Show(this, $"¿Quitar la caja «{box.Title}»?{note}", "PCustom", MessageBoxButton.OKCancel, MessageBoxImage.Question)
-                != MessageBoxResult.OK) return;
-            _host.Remove(box);
+            var note = box.Managed ? $"Sus archivos no se borran: se quedan en\n{box.Folder}" : "La carpeta y sus archivos no se tocan.";
+            _busy = true;
+            var remove = DarkDialog.Confirm(this, $"¿Quitar la caja «{box.Title}»?", note, "Quitar", danger: true);
+            _busy = false;
+            if (remove) _host.Remove(box);
         }));
     }
 
@@ -713,7 +714,7 @@ internal sealed class BoxWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"No se pudo crear la carpeta de la caja: {ex.Message}", "PCustom");
+            DarkDialog.Inform(this, "No se pudo crear la carpeta de la caja", ex.Message);
             return;
         }
         _host.Changed();

@@ -339,6 +339,32 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Buttons of the dark dialogs: a quiet one and the main one (blue, or red when it removes something). -->
+        <Style x:Key="DialogButton" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="MinWidth" Value="92"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="14,6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Corner grip of a box: invisible until the pointer is on it. -->
         <Style x:Key="BoxGrip" TargetType="Thumb">
             <Setter Property="OverridesDefaultStyle" Value="True"/>

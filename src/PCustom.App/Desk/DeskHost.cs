@@ -19,6 +19,7 @@ internal sealed class DeskHost
     private readonly DispatcherTimer _settle = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Dictionary<string, (DateTime Seen, long Size)> _pending = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
+    private DesktopNewEntry? _newEntry;
 
     public DeskHost(AppSettings settings, SettingsStore store)
     {
@@ -60,10 +61,12 @@ internal sealed class DeskHost
             window.Show();
         }
         ApplyWatcher();
+        (_newEntry ??= new DesktopNewEntry(this)).Apply(true);
     }
 
     public void Stop()
     {
+        _newEntry?.Stop();
         foreach (var w in _windows.Values) w.Close();
         _windows.Clear();
         _watcher?.Dispose();
@@ -101,6 +104,22 @@ internal sealed class DeskHost
         PlaceNew(box);
         Desk.Boxes.Add(box);
         Log.Info($"desk: new box {title}");
+        return box;
+    }
+
+    /// <summary>A new box with its corner at a screen point (device pixels), e.g. where the desktop was right-clicked.</summary>
+    public BoxSettings NewBoxAt(string title, int x, int y)
+    {
+        var box = NewBox(title);
+        var monitors = PCustom.App.Interop.Monitors.Enumerate();
+        var m = monitors.FirstOrDefault(a => x >= a.WorkArea.Left && x < a.WorkArea.Right && y >= a.WorkArea.Top && y < a.WorkArea.Bottom);
+        if (m is not null)
+        {
+            var wa = m.WorkArea;
+            box.Monitor = m.DeviceName;
+            box.X = Math.Clamp((x - wa.Left) / (double)Math.Max(1, wa.Right - wa.Left), 0, 0.9);
+            box.Y = Math.Clamp((y - wa.Top) / (double)Math.Max(1, wa.Bottom - wa.Top), 0, 0.9);
+        }
         return box;
     }
 
