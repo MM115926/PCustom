@@ -142,6 +142,8 @@ public partial class App : Application
         _osd = new PCustom.App.Osd.OsdHost(Dispatcher, settings);
         window.SettingsChanged += _osd.Apply;
         _osd.Start();
+
+        PCustom.App.Interop.StayOnTop.Start();
     }
 
     /// <summary>
@@ -198,6 +200,7 @@ public partial class App : Application
         if (_exitRequested) return;
         _exitRequested = true;
         Log.Info($"exit requested: {reason}");
+        PCustom.App.Interop.StayOnTop.Stop();
         _dock?.Stop();
         Shutdown();
     }
