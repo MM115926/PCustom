@@ -183,6 +183,7 @@ public partial class DockWindow : Window
     private readonly DispatcherTimer _previewDelay = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer _previewLinger = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private DockPreview? _preview;
+    private readonly DockSnapGroups _snapGroups = new();
     private FrameworkElement? _previewButton;
     private bool _previewTimersWired;
 
@@ -238,14 +239,63 @@ public partial class DockWindow : Window
         {
             _preview = new DockPreview();
             _preview.Picked += Activate;
+            _preview.GroupPicked += ActivateGroup;
         }
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var topLeft = button.PointToScreen(new Point(0, 0));
         var anchor = new Rect(topLeft.X / scale, topLeft.Y / scale, button.ActualWidth, button.ActualHeight);
-        _preview.Present(item.AppWindows, anchor);
+        _preview.Present(item.AppWindows, GroupsFor(item), anchor);
         WirePreviewTimers();
         if (linger) _previewLinger.Start();
     }
+
+    // The sets of windows laid out together that one of the app's windows belongs to.
+    private List<DockPreview.Group> GroupsFor(DockItem item)
+    {
+        var all = _services.Windows.ToList();
+        _snapGroups.Scan(all);
+        var byHandle = new Dictionary<nint, ApplicationWindow>();
+        foreach (var w in all) byHandle.TryAdd(w.Handle, w);
+        var result = new List<DockPreview.Group>();
+        var seen = new HashSet<nint>();
+        foreach (var w in item.AppWindows)
+        {
+            if (_snapGroups.For(w.Handle) is not { } group || !seen.Add(group.Members[0].Handle)) continue;
+            if (group.Members.Any(m => !byHandle.ContainsKey(m.Handle))) continue;
+            var work = group.Work;
+            double width = Math.Max(1, work.Right - work.Left), height = Math.Max(1, work.Bottom - work.Top);
+            // Bottom first, so the thumbnails overlap the way the windows do.
+            var parts = group.Members.Reverse().Select(m =>
+            {
+                var left = Math.Clamp((m.Frame.Left - work.Left) / width, 0, 1);
+                var top = Math.Clamp((m.Frame.Top - work.Top) / height, 0, 1);
+                var right = Math.Clamp((m.Frame.Right - work.Left) / width, left, 1);
+                var bottom = Math.Clamp((m.Frame.Bottom - work.Top) / height, top, 1);
+                return (byHandle[m.Handle], new Rect(left, top, right - left, bottom - top));
+            }).ToList();
+            result.Add(new DockPreview.Group(parts, w, width / height));
+        }
+        return result;
+    }
+
+    // The others first, without the focus, then the one whose app was pointed at.
+    private void ActivateGroup(DockPreview.Group group)
+    {
+        Log.Info($"dock: bringing back {group.Parts.Count} windows laid out together");
+        foreach (var (w, _) in group.Parts)
+        {
+            if (w.Handle == group.Target.Handle) continue;
+            if (Native.IsIconic(w.Handle)) ShowWindow(w.Handle, SwShowNoActivate);
+            Native.SetWindowPos(w.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpNoMoveSize | Native.SWP_NOACTIVATE);
+        }
+        Activate(group.Target);
+    }
+
+    private const int SwShowNoActivate = 4;
+    private const uint SwpNoMoveSize = 0x0003;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     private void HidePreview()
     {
@@ -690,6 +740,23 @@ public partial class DockWindow : Window
             }
         }
         if (DebugFlags.Consume("dock-preview-hide")) HidePreview();
+        var showGroup = DebugFlags.Consume("dock-preview-group");
+        var pickGroup = DebugFlags.Consume("dock-group-pick");
+        if (showGroup || pickGroup)
+        {
+            _snapGroups.Scan(_services.Windows.ToList());
+            var item = _items.FirstOrDefault(i => i.AppWindows.Any(w => _snapGroups.For(w.Handle) is not null));
+            var groups = item is null ? new List<DockPreview.Group>() : GroupsFor(item);
+            Log.Info($"dock debug: windows laid out together {(item is null ? "none" : $"{groups.Count} set(s) of {string.Join("+", groups.Select(g => g.Parts.Count))}")}");
+            if (item is not null && showGroup && TaskItems.ItemContainerGenerator.ContainerFromItem(item) is FrameworkElement b)
+            {
+                _previewButton = b;
+                ShowPreview(linger: false);
+                var at = _preview!.PointToScreen(new Point(0, 0));
+                Log.Info($"dock debug: preview thumbnails={_preview.ThumbCount} at {at.X:0},{at.Y:0} size={_preview.ActualWidth:0}x{_preview.ActualHeight:0}");
+            }
+            if (pickGroup && groups.Count > 0) ActivateGroup(groups[0]);
+        }
         if (DebugFlags.Consume("dock-restart"))
         {
             Log.Info("dock debug: restart");
@@ -738,6 +805,8 @@ public partial class DockWindow : Window
             w.PropertyChanged += OnWindowPropertyChanged;
         }
         foreach (var gone in _appIds.Keys.Where(h => !byHandle.ContainsKey(h)).ToList()) _appIds.Remove(gone);
+        // Seen while still on screen, so a set minimized afterwards is still known.
+        _snapGroups.Scan(appWindows);
 
         var pins = (_settings.Dock.Pins ?? new List<PinnedApp>()).Select(_catalog.KeyFor).ToList();
         var built = TaskbarGrouping.Build(pins, infos);

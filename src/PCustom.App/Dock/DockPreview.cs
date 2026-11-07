@@ -11,7 +11,8 @@ namespace PCustom.App.Dock;
 
 /// <summary>
 /// Live previews of an app's windows over its dock button (Windows' own thumbnails, drawn by DWM):
-/// one card per window with its title; a click brings that window to the front. Fades in and out.
+/// one card per window with its title; a click brings that window to the front. Windows laid out together on
+/// a screen get one more card that shows them as they sit and brings them all back. Fades in and out.
 /// </summary>
 internal sealed class DockPreview : Window
 {
@@ -24,7 +25,8 @@ internal sealed class DockPreview : Window
     private static readonly Brush Hover = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
 
     private readonly StackPanel _cards = new() { Orientation = Orientation.Horizontal };
-    private readonly List<(IntPtr Thumb, FrameworkElement Slot)> _thumbs = new();
+    private readonly List<(IntPtr Thumb, FrameworkElement Slot, Rect Part)> _thumbs = new();
+    private static readonly Rect Whole = new(0, 0, 1, 1);
     private readonly System.Diagnostics.Stopwatch _fadeClock = new();
     private IntPtr _hwnd;
     private double _fadeFrom;
@@ -59,20 +61,26 @@ internal sealed class DockPreview : Window
     /// <summary>The window asked to come to the front by a click on its card.</summary>
     public event Action<ApplicationWindow>? Picked;
 
+    /// <summary>Windows laid out together: each with its place as a share of the screen (0-1), and the one to activate.</summary>
+    public sealed record Group(IReadOnlyList<(ApplicationWindow Window, Rect Part)> Parts, ApplicationWindow Target, double Aspect);
+
+    /// <summary>A set of windows asked to come back together by a click on its card.</summary>
+    public event Action<Group>? GroupPicked;
+
     public bool Showing => IsVisible && _fadeTo > 0;
 
     /// <summary>Windows drawn right now (for the debug log).</summary>
     public int ThumbCount => _thumbs.Count;
 
     /// <summary>Shows the windows above <paramref name="anchor"/> (screen DIP rect of the button).</summary>
-    public void Present(IReadOnlyList<ApplicationWindow> windows, Rect anchor)
+    public void Present(IReadOnlyList<ApplicationWindow> windows, IReadOnlyList<Group> groups, Rect anchor)
     {
         if (!IsVisible)
         {
             Opacity = 0;
             Show();
         }
-        Build(windows.Take(MaxWindows).ToList());
+        Build(windows.Take(MaxWindows).ToList(), groups);
         UpdateLayout();
         Left = anchor.Left + anchor.Width / 2 - ActualWidth / 2;
         var area = SystemParameters.VirtualScreenLeft;
@@ -87,7 +95,7 @@ internal sealed class DockPreview : Window
         FadeTo(0);
     }
 
-    private void Build(List<ApplicationWindow> windows)
+    private void Build(List<ApplicationWindow> windows, IReadOnlyList<Group> groups)
     {
         ClearThumbs();
         _cards.Children.Clear();
@@ -102,30 +110,58 @@ internal sealed class DockPreview : Window
             {
                 Width = Math.Max(60, size.cx * scale), Height = Math.Max(40, size.cy * scale), Margin = new Thickness(0, 4, 0, 0),
             };
-            var title = new TextBlock
-            {
-                Text = w.Title, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = MaxThumbWidth,
-                Foreground = (Brush)Application.Current.FindResource("TextPrimary"),
-            };
-            var body = new StackPanel();
-            body.Children.Add(title);
-            body.Children.Add(slot);
-            var card = new Border
-            {
-                Child = body, Padding = new Thickness(8, 6, 8, 8), CornerRadius = new CornerRadius(7),
-                Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = w.Title,
-            };
-            card.MouseEnter += (_, _) => card.Background = Hover;
-            card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
             var window = w;
-            card.MouseLeftButtonUp += (_, _) =>
-            {
-                Picked?.Invoke(window);
-                Dismiss();
-            };
-            _cards.Children.Add(card);
-            _thumbs.Add((thumb, slot));
+            AddCard(w.Title, slot, () => Picked?.Invoke(window));
+            _thumbs.Add((thumb, slot, Whole));
         }
+        foreach (var g in groups)
+        {
+            var width = Math.Min(MaxThumbWidth, MaxThumbHeight * g.Aspect);
+            var slot = new Border { Width = width, Height = width / g.Aspect, Margin = new Thickness(0, 4, 0, 0) };
+            var any = false;
+            foreach (var (w, part) in g.Parts)
+            {
+                if (DwmRegisterThumbnail(_hwnd, w.Handle, out var thumb) != 0) continue;
+                _thumbs.Add((thumb, slot, part));
+                any = true;
+            }
+            if (!any) continue;
+            var group = g;
+            AddCard(string.Join(" · ", g.Parts.Select(p => Short(p.Window.Title))), slot, () => GroupPicked?.Invoke(group));
+        }
+    }
+
+    private void AddCard(string? text, FrameworkElement slot, Action picked)
+    {
+        var title = new TextBlock
+        {
+            Text = text, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = MaxThumbWidth,
+            Foreground = (Brush)Application.Current.FindResource("TextPrimary"),
+        };
+        var body = new StackPanel();
+        body.Children.Add(title);
+        body.Children.Add(slot);
+        var card = new Border
+        {
+            Child = body, Padding = new Thickness(8, 6, 8, 8), CornerRadius = new CornerRadius(7),
+            Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = text,
+        };
+        card.MouseEnter += (_, _) => card.Background = Hover;
+        card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.MouseLeftButtonUp += (_, _) =>
+        {
+            picked();
+            Dismiss();
+        };
+        _cards.Children.Add(card);
+    }
+
+    // "Documento - Word" -> "Documento": the app's name is the part every title repeats.
+    private static string Short(string? title)
+    {
+        title ??= "";
+        var cut = title.LastIndexOf(" - ", StringComparison.Ordinal);
+        return cut > 0 ? title[..cut] : title;
     }
 
     // The thumbnails are drawn by DWM over the window, at the slots' places in device pixels.
@@ -133,11 +169,11 @@ internal sealed class DockPreview : Window
     {
         if (_hwnd == IntPtr.Zero || PresentationSource.FromVisual(this) is not { } source) return;
         var toDevice = source.CompositionTarget!.TransformToDevice;
-        foreach (var (thumb, slot) in _thumbs)
+        foreach (var (thumb, slot, part) in _thumbs)
         {
             if (!slot.IsLoaded) continue;
-            var topLeft = toDevice.Transform(slot.TranslatePoint(new Point(0, 0), this));
-            var bottomRight = toDevice.Transform(slot.TranslatePoint(new Point(slot.ActualWidth, slot.ActualHeight), this));
+            var topLeft = toDevice.Transform(slot.TranslatePoint(new Point(slot.ActualWidth * part.Left, slot.ActualHeight * part.Top), this));
+            var bottomRight = toDevice.Transform(slot.TranslatePoint(new Point(slot.ActualWidth * part.Right, slot.ActualHeight * part.Bottom), this));
             var props = new DWM_THUMBNAIL_PROPERTIES
             {
                 dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
@@ -178,7 +214,7 @@ internal sealed class DockPreview : Window
 
     private void ClearThumbs()
     {
-        foreach (var (thumb, _) in _thumbs) DwmUnregisterThumbnail(thumb);
+        foreach (var (thumb, _, _) in _thumbs) DwmUnregisterThumbnail(thumb);
         _thumbs.Clear();
     }
 
