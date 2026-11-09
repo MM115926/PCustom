@@ -141,11 +141,12 @@ internal static class StayOnTop
         return null;
     }
 
-    // Menus and tooltips (anyone's), and caption-less popups of the program in use (its menus, drop-downs).
+    // Menus and tooltips (anyone's), the shell's Alt+Tab, Snap Assist and system overlays (ordinary topmost
+    // windows that would otherwise be covered), and caption-less popups of the program in use.
     private static bool Transient(IntPtr hwnd, uint process, uint foregroundProcess)
     {
         var cls = ClassOf(hwnd);
-        if (cls is "#32768" or "tooltips_class32" or "SysShadow") return true;
+        if (cls is "#32768" or "tooltips_class32" or "SysShadow" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow") return true;
         if (process != foregroundProcess) return false;
         var style = (long)Native.GetWindowLongPtr(hwnd, GwlStyle);
         return (style & WsPopup) != 0 && (style & WsCaption) != WsCaption;

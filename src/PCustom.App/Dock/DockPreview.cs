@@ -27,6 +27,9 @@ internal sealed class DockPreview : Window
     private readonly StackPanel _cards = new() { Orientation = Orientation.Horizontal };
     private readonly List<(IntPtr Thumb, FrameworkElement Slot, Rect Part)> _thumbs = new();
     private static readonly Rect Whole = new(0, 0, 1, 1);
+    private const double CloseSize = 18;
+    private static readonly Brush CloseHover = Frozen(Color.FromRgb(0xC4, 0x2B, 0x1C));
+    private readonly List<(FrameworkElement Card, FrameworkElement? Close)> _debugCards = new();
     private readonly System.Diagnostics.Stopwatch _fadeClock = new();
     private IntPtr _hwnd;
     private double _fadeFrom;
@@ -67,6 +70,12 @@ internal sealed class DockPreview : Window
     /// <summary>A set of windows asked to come back together by a click on its card.</summary>
     public event Action<Group>? GroupPicked;
 
+    /// <summary>A window asked to close from its card (the X, or a middle click).</summary>
+    public event Action<ApplicationWindow>? CloseRequested;
+
+    /// <summary>A right click on a window's card.</summary>
+    public event Action<FrameworkElement, ApplicationWindow>? MenuRequested;
+
     public bool Showing => IsVisible && _fadeTo > 0;
 
     /// <summary>Windows drawn right now (for the debug log).</summary>
@@ -99,6 +108,7 @@ internal sealed class DockPreview : Window
     {
         ClearThumbs();
         _cards.Children.Clear();
+        _debugCards.Clear();
         foreach (var w in windows)
         {
             if (DwmRegisterThumbnail(_hwnd, w.Handle, out var thumb) != 0) continue;
@@ -111,7 +121,7 @@ internal sealed class DockPreview : Window
                 Width = Math.Max(60, size.cx * scale), Height = Math.Max(40, size.cy * scale), Margin = new Thickness(0, 4, 0, 0),
             };
             var window = w;
-            AddCard(w.Title, slot, () => Picked?.Invoke(window));
+            AddCard(w.Title, slot, () => Picked?.Invoke(window), window);
             _thumbs.Add((thumb, slot, Whole));
         }
         foreach (var g in groups)
@@ -131,29 +141,108 @@ internal sealed class DockPreview : Window
         }
     }
 
-    private void AddCard(string? text, FrameworkElement slot, Action picked)
+    private void AddCard(string? text, FrameworkElement slot, Action picked, ApplicationWindow? window = null)
     {
         var title = new TextBlock
         {
-            Text = text, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = MaxThumbWidth,
-            Foreground = (Brush)Application.Current.FindResource("TextPrimary"),
+            Text = text, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = MaxThumbWidth - (window is null ? 0 : CloseSize + 6),
+            Foreground = (Brush)Application.Current.FindResource("TextPrimary"), VerticalAlignment = VerticalAlignment.Center,
         };
+        var head = new DockPanel { MinHeight = CloseSize };
+        Border? close = null;
+        if (window is not null)
+        {
+            close = CloseButton(window);
+            System.Windows.Controls.DockPanel.SetDock(close, System.Windows.Controls.Dock.Right);
+            head.Children.Add(close);
+        }
+        head.Children.Add(title);
         var body = new StackPanel();
-        body.Children.Add(title);
+        body.Children.Add(head);
         body.Children.Add(slot);
         var card = new Border
         {
             Child = body, Padding = new Thickness(8, 6, 8, 8), CornerRadius = new CornerRadius(7),
             Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = text,
         };
-        card.MouseEnter += (_, _) => card.Background = Hover;
-        card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.MouseEnter += (_, _) =>
+        {
+            card.Background = Hover;
+            if (close is not null) close.Opacity = 1;
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            card.Background = Brushes.Transparent;
+            if (close is not null) close.Opacity = 0;
+        };
         card.MouseLeftButtonUp += (_, _) =>
         {
             picked();
             Dismiss();
         };
+        if (window is not null)
+        {
+            card.MouseUp += (_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Middle) CloseRequested?.Invoke(window);
+                else if (e.ChangedButton == MouseButton.Right) MenuRequested?.Invoke(card, window);
+                else return;
+                e.Handled = true;
+            };
+        }
         _cards.Children.Add(card);
+        _debugCards.Add((card, close));
+    }
+
+    // Shown with the pointer on the card, as on the Windows taskbar. Above the thumbnail, which DWM draws over WPF.
+    private Border CloseButton(ApplicationWindow window)
+    {
+        var button = new Border
+        {
+            Width = CloseSize, Height = CloseSize, CornerRadius = new CornerRadius(4), Margin = new Thickness(6, 0, 0, 0),
+            Background = Brushes.Transparent, Opacity = 0, ToolTip = "Cerrar",
+            Child = new TextBlock
+            {
+                Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9, Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        button.MouseEnter += (_, _) => button.Background = CloseHover;
+        button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
+        button.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CloseRequested?.Invoke(window);
+        };
+        return button;
+    }
+
+    /// <summary>Acts on the first card without the pointer: the events a real click raises (for verification).</summary>
+    public void DebugClick(string what)
+    {
+        if (_debugCards.Count == 0) return;
+        var (card, close) = _debugCards[0];
+        if (what == "reveal")
+        {
+            if (close is not null) close.Opacity = 1;
+            return;
+        }
+        var target = what == "close" ? close ?? card : card;
+        var button = what switch { "right" => MouseButton.Right, "middle" => MouseButton.Middle, _ => MouseButton.Left };
+        target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, button) { RoutedEvent = Mouse.MouseUpEvent, Source = target });
+    }
+
+    /// <summary>Where each card and its close button are, in the window's device pixels (for the debug log).</summary>
+    public string DebugLayout()
+    {
+        if (PresentationSource.FromVisual(this) is not { } source) return "";
+        var toDevice = source.CompositionTarget!.TransformToDevice;
+        string Center(FrameworkElement e)
+        {
+            var p = toDevice.Transform(e.TranslatePoint(new Point(e.ActualWidth / 2, e.ActualHeight / 2), this));
+            return $"{p.X:0},{p.Y:0}";
+        }
+        return string.Join(" ", _debugCards.Select(c => $"card={Center(c.Card)}" + (c.Close is null ? "" : $"/close={Center(c.Close)}")));
     }
 
     // "Documento - Word" -> "Documento": the app's name is the part every title repeats.

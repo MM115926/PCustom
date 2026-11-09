@@ -5,6 +5,7 @@
 #   dock-dump     one-shot: log items and tray counts (no titles)
 #   dock-preview  one-shot: window previews of the first running app   dock-preview-hide  one-shot: hide them
 #   dock-preview-group  one-shot: previews of the first app with windows laid out together   dock-group-pick  one-shot: bring that set back
+#   dock-test-preview, dock-test-press, dock-test-menu, dock-test-menu-close, dock-test-click-card|close|right|middle|reveal, dock-test-endtask  one-shot: act only on windows titled PCustomTest
 #   dock-restart  one-shot: stop and start the dock inside the running process (settings off/on)
 #   info-forecast, info-ping  one-shot: show the info panel's forecast or ping card   info-detail-hide  one-shot: hide it
 #   desk-preview-<boxId>  one-shot: preview a box's second file (with desk-preview-next-<boxId>: its third)   desk-preview-hide-<boxId>  one-shot: hide it

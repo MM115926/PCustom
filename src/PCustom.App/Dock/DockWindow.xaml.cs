@@ -184,6 +184,7 @@ public partial class DockWindow : Window
     private readonly DispatcherTimer _previewLinger = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private DockPreview? _preview;
     private readonly DockSnapGroups _snapGroups = new();
+    private int _previewCount;
     private FrameworkElement? _previewButton;
     private bool _previewTimersWired;
 
@@ -199,7 +200,7 @@ public partial class DockWindow : Window
         // Gone once the pointer is off both the button and the preview for a moment.
         _previewLinger.Tick += (_, _) =>
         {
-            if (_preview is { Showing: true } p && (p.IsMouseOver || _previewButton?.IsMouseOver == true)) return;
+            if (_preview is { Showing: true } p && (p.IsMouseOver || _previewButton?.IsMouseOver == true || _menuOpen)) return;
             _previewLinger.Stop();
             HidePreview();
         };
@@ -240,7 +241,10 @@ public partial class DockWindow : Window
             _preview = new DockPreview();
             _preview.Picked += Activate;
             _preview.GroupPicked += ActivateGroup;
+            _preview.CloseRequested += w => w.Close();
+            _preview.MenuRequested += ShowWindowMenu;
         }
+        _previewCount = item.AppWindows.Count;
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var topLeft = button.PointToScreen(new Point(0, 0));
         var anchor = new Rect(topLeft.X / scale, topLeft.Y / scale, button.ActualWidth, button.ActualHeight);
@@ -740,6 +744,30 @@ public partial class DockWindow : Window
             }
         }
         if (DebugFlags.Consume("dock-preview-hide")) HidePreview();
+        // Only ever on the test windows: nothing else is titled like this.
+        var test = _items.FirstOrDefault(i => i.AppWindows.Any(w => w.Title?.Contains("PCustomTest") == true));
+        if (DebugFlags.Consume("dock-test-preview") && test is not null && TaskItems.ItemContainerGenerator.ContainerFromItem(test) is FrameworkElement tb)
+        {
+            _previewButton = tb;
+            ShowPreview(linger: false);
+            var at = _preview!.PointToScreen(new Point(0, 0));
+            Log.Info($"dock debug: test preview hwnd={new WindowInteropHelper(_preview).Handle} at {at.X:0},{at.Y:0} size={_preview.ActualWidth:0}x{_preview.ActualHeight:0} {_preview.DebugLayout()}");
+        }
+        if (DebugFlags.Consume("dock-test-press") && _preview is { Showing: true } pressed)
+        {
+            var c = pressed.PointToScreen(new Point(pressed.ActualWidth / 2, pressed.ActualHeight / 2));
+            OnPressOutside(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, ForegroundReader.Of(_monitor).Item1);
+            Log.Info($"dock debug: press on the preview, still showing={_preview.Showing}");
+        }
+        if (DebugFlags.Consume("dock-test-menu") && test is not null && TaskItems.ItemContainerGenerator.ContainerFromItem(test) is FrameworkElement mb)
+        {
+            ShowItemMenu(mb, test);
+            Log.Info($"dock debug: item menu: {string.Join(" | ", _openMenu!.Items.OfType<MenuItem>().Select(i => i.Header))}");
+        }
+        foreach (var what in new[] { "card", "close", "right", "middle", "reveal" })
+            if (DebugFlags.Consume($"dock-test-click-{what}")) _preview?.DebugClick(what);
+        if (DebugFlags.Consume("dock-test-menu-close")) CloseMenu();
+        if (DebugFlags.Consume("dock-test-endtask") && test is not null) EndTask(TaskEnder.Owners(test.AppWindows.Where(w => w.Title?.Contains("PCustomTest") == true).Select(w => (nint)w.Handle)));
         var showGroup = DebugFlags.Consume("dock-preview-group");
         var pickGroup = DebugFlags.Consume("dock-group-pick");
         if (showGroup || pickGroup)
@@ -833,6 +861,13 @@ public partial class DockWindow : Window
             var shellItem = _catalog.ItemFor(pin);
             shellItem.PropertyChanged -= OnPinIconChanged;
             shellItem.PropertyChanged += OnPinIconChanged;
+        }
+
+        // A window opened or closed under an open preview.
+        if (_preview is { Showing: true } && _previewButton is { DataContext: DockItem shown })
+        {
+            if (!_items.Contains(shown) || shown.AppWindows.Count == 0) HidePreview();
+            else if (shown.AppWindows.Count != _previewCount) ShowPreview();
         }
     }
 
@@ -931,6 +966,9 @@ public partial class DockWindow : Window
     private void ShowItemMenu(FrameworkElement target, DockItem item)
     {
         var menu = new ContextMenu { Style = (Style)FindResource("DockMenu"), PlacementTarget = target, Placement = PlacementMode.Top };
+        var first = item.Windows.FirstOrDefault();
+        if (item.Pin is not null || !string.IsNullOrWhiteSpace(first.ExePath) || first.AppId?.Contains('!') == true)
+            menu.Items.Add(WindowMenuItem("Nueva ventana", true, () => LaunchNew(item)));
         var pinItem = new MenuItem { Header = item.IsPinned ? "Desanclar" : "Anclar", Style = (Style)FindResource("DockMenuItem") };
         pinItem.Click += (_, _) => TogglePin(item);
         pinItem.IsEnabled = item.IsPinned || PinFor(item) is not null;
@@ -947,9 +985,44 @@ public partial class DockWindow : Window
                 foreach (var w in item.AppWindows) w.Close();
             };
             menu.Items.Add(close);
+            var owners = TaskEnder.Owners(item.AppWindows.Select(w => (nint)w.Handle));
+            if (owners.Count > 0) menu.Items.Add(WindowMenuItem("Finalizar tarea", true, () => EndTask(owners)));
         }
+        Log.Info($"dock: item menu ({menu.Items.Count} entries)");
         OpenMenu(menu);
     }
+
+    private void EndTask(IReadOnlyList<int> owners)
+    {
+        if (!TaskEnder.End(owners))
+            PCustom.App.Desk.DarkDialog.Inform(null, "No se pudo finalizar la tarea", "Windows no ha dejado cerrarla. Suele pasar con los programas abiertos como administrador.");
+    }
+
+    // A right click on a window's preview: what the window's own title bar menu offers.
+    private void ShowWindowMenu(FrameworkElement card, ApplicationWindow window)
+    {
+        Log.Info("dock: window menu");
+        var minimized = Native.IsIconic(window.Handle);
+        var maximized = IsZoomed(window.Handle);
+        var menu = new ContextMenu { Style = (Style)FindResource("DockMenu"), PlacementTarget = card, Placement = PlacementMode.Top };
+        menu.Items.Add(WindowMenuItem("Restaurar", minimized || maximized, () => { HidePreview(); window.Restore(); }));
+        menu.Items.Add(WindowMenuItem("Minimizar", !minimized, () => { HidePreview(); window.Minimize(); }));
+        menu.Items.Add(WindowMenuItem("Maximizar", !maximized, () => { HidePreview(); window.Maximize(); }));
+        menu.Items.Add(WindowMenuItem("Cerrar", true, () => window.Close()));
+        var owners = TaskEnder.Owners(new[] { (nint)window.Handle });
+        if (owners.Count > 0) menu.Items.Add(WindowMenuItem("Finalizar tarea", true, () => EndTask(owners)));
+        OpenMenu(menu);
+    }
+
+    private MenuItem WindowMenuItem(string text, bool enabled, Action action)
+    {
+        var item = new MenuItem { Header = text, Style = (Style)FindResource("DockMenuItem"), IsEnabled = enabled };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hwnd);
 
     // What pinning a running, unpinned app stores: its package app id, else its executable.
     private static PinnedApp? PinFor(DockItem item)
@@ -1051,8 +1124,14 @@ public partial class DockWindow : Window
             || (TaskbarNative.GetAsyncKeyState(TaskbarNative.VK_MBUTTON) & 0x8000) != 0;
         var pressed = down && !_buttonWasDown;
         _buttonWasDown = down;
-        if (!pressed || !shown) return;
+        if (pressed && shown) OnPressOutside(p, monitor);
+    }
+
+    private void OnPressOutside(Native.POINT p, PixelRect monitor)
+    {
         if (_openMenu is { IsOpen: true } menu && IsOver(menu, p)) return;
+        // The preview would be gone before the button is released, taking the click with it.
+        if (_preview is { Showing: true } preview && IsOver(preview, p)) return;
         if (DockGeometry.IsOverShownDock(p.X, p.Y, CurrentRect(1), monitor)) return;
         HideNow();
     }
