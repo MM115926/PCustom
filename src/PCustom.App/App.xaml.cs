@@ -186,8 +186,13 @@ public partial class App : Application
             }
             System.IO.File.WriteAllText(SettingsStore.DefaultPath, _pendingImport);
             Log.Info("settings: imported");
-            var family = global::Windows.ApplicationModel.Package.Current.Id.FamilyName;
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{family}!App") { UseShellExecute = true });
+            var packaged = PCustom.App.Shell.AppPackage.IsPackaged;
+            var family = packaged ? global::Windows.ApplicationModel.Package.Current.Id.FamilyName : "";
+            var start = packaged
+                ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{family}!App")
+                : new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!);
+            start.UseShellExecute = true;
+            System.Diagnostics.Process.Start(start);
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

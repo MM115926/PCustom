@@ -40,6 +40,11 @@ public partial class ChatView : UserControl
     public void ShowAccessError()
     {
         AccessPanel.Visibility = Visibility.Visible;
+        if (!PCustom.App.Shell.AppPackage.IsPackaged)
+        {
+            AccessText.Text = "Esta instalación (sin administrador) no puede leer las notificaciones de Windows.";
+            AccessButton.Visibility = Visibility.Collapsed;
+        }
         EmptyPanel.Visibility = Visibility.Collapsed;
         MessageList.ItemsSource = null;
         Header.Text = _name;

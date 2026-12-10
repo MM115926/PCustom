@@ -20,24 +20,29 @@ internal static class StartupRegistration
 
     public static async Task ApplyAsync(bool enabled)
     {
-        try
+        if (AppPackage.IsPackaged)
         {
-            var task = await StartupTask.GetAsync(TaskId);
-            if (enabled && task.State == StartupTaskState.Disabled) await task.RequestEnableAsync();
-            else if (!enabled && task.State == StartupTaskState.Enabled) task.Disable();
-            Log.Info($"startup task state={task.State}");
-        }
-        catch (Exception ex)
-        {
-            Log.Error("startup task", ex);
+            try
+            {
+                var task = await StartupTask.GetAsync(TaskId);
+                if (enabled && task.State == StartupTaskState.Disabled) await task.RequestEnableAsync();
+                else if (!enabled && task.State == StartupTaskState.Enabled) task.Disable();
+                Log.Info($"startup task state={task.State}");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("startup task", ex);
+            }
         }
         await Task.Run(() => SetLogonTask(enabled));
     }
 
     private static void SetLogonTask(bool enabled)
     {
-        var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft", "WindowsApps", "PCustom.exe");
+        // Packaged, the app alias is the way in; a per-user install is started from its own exe.
+        var alias = AppPackage.IsPackaged
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "PCustom.exe")
+            : Environment.ProcessPath ?? "";
         if (!enabled)
         {
             Schtasks($"/Delete /TN \"{ScheduledTaskName}\" /F", quietFailure: true);

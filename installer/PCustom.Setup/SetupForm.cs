@@ -33,7 +33,7 @@ internal sealed class SetupForm : Form
         };
         _status = new Label
         {
-            Text = "La primera vez Windows pedirá permiso para confiar en la firma de PCustom.",
+            Text = "No pide permisos de administrador: se instala solo para tu usuario.",
             ForeColor = Subtle, AutoSize = false, Size = new Size(392, 60), Location = new Point(26, 108),
         };
         _bar = new ProgressBar { Location = new Point(26, 176), Size = new Size(270, 8), Visible = false };
@@ -76,9 +76,11 @@ internal sealed class SetupForm : Form
         });
         try
         {
-            await Program.InstallAsync(progress);
+            var packaged = await Program.InstallAsync(progress);
             _status.ForeColor = Text_;
-            _status.Text = "PCustom está instalado y abierto. Se iniciará solo con Windows.";
+            _status.Text = packaged
+                ? "PCustom está instalado y abierto. Se iniciará solo con Windows."
+                : "PCustom está instalado y abierto. Se iniciará solo con Windows. Sin administrador no puede leer las notificaciones de WhatsApp e Instagram.";
             _install.Text = "Cerrar";
             _install.Enabled = true;
             _done = true;
@@ -86,11 +88,15 @@ internal sealed class SetupForm : Form
         catch (Exception ex) when (ex is SetupException or IOException or UnauthorizedAccessException
                                        or System.Runtime.InteropServices.COMException)
         {
-            _status.ForeColor = Color.FromArgb(0xFF, 0x8A, 0x80);
-            _status.Text = ex.Message;
-            _bar.Visible = false;
-            _install.Text = "Reintentar";
-            _install.Enabled = true;
+            // Progress reports are posted to this thread; queue behind them so the last word is the error.
+            SynchronizationContext.Current!.Post(_ =>
+            {
+                _status.ForeColor = Color.FromArgb(0xFF, 0x8A, 0x80);
+                _status.Text = ex.Message;
+                _bar.Visible = false;
+                _install.Text = "Reintentar";
+                _install.Enabled = true;
+            }, null);
         }
     }
 }

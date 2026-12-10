@@ -8,9 +8,9 @@
         </StackPanel>
 
         <StackPanel x:Name="AccessPanel" Visibility="Collapsed" Margin="0,4">
-            <TextBlock Style="{StaticResource SubtleText}" TextWrapping="Wrap"
+            <TextBlock x:Name="AccessText" Style="{StaticResource SubtleText}" TextWrapping="Wrap"
                        Text="PCustom no tiene permiso para leer notificaciones."/>
-            <Button Style="{StaticResource LinkButton}" Content="Permite leer notificaciones"
+            <Button x:Name="AccessButton" Style="{StaticResource LinkButton}" Content="Permite leer notificaciones"
                     HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnOpenPrivacySettings"/>
         </StackPanel>
 

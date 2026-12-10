@@ -6,46 +6,94 @@ using Windows.Management.Deployment;
 namespace PCustom.Setup;
 
 /// <summary>
-/// Installs (or updates) PCustom from the package carried inside this exe: trusts its signing
-/// certificate (one administrator prompt, only the first time), installs the package for the
-/// current user, then starts it. Settings survive an update: the package identity stays the same.
+/// Installs (or updates) PCustom from the package carried inside this exe, never asking for
+/// administrator rights. If Windows already trusts the package's signing certificate (it can only
+/// be trusted by an administrator, e.g. through an earlier install) the package is installed for
+/// the current user; otherwise PCustom is copied into the user's own folder instead. Settings
+/// survive an update either way.
 /// </summary>
 internal static class Program
 {
     private const int MinBuild = 19041;
     private const string PackageName = "PCustom";
 
+    /// <summary>--per-user: copy into the user's folder even when the package could be installed.</summary>
+    private static bool ForceFolder;
+
     [STAThread]
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        ForceFolder = args.Contains("--per-user");
+        if (args.Contains("--uninstall"))
+        {
+            Uninstall();
+            return;
+        }
         Application.Run(new SetupForm(update: args.Contains("--update")));
     }
 
+    private static void Uninstall()
+    {
+        if (MessageBox.Show("¿Quitar PCustom de este PC? Tus ajustes se conservan.", "Quitar PCustom",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try
+        {
+            var pending = PerUserInstall.Remove();
+            MessageBox.Show("PCustom se ha quitado.", "Quitar PCustom");
+            if (pending) PerUserInstall.DeleteFolderAfterExit();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"No se pudo quitar PCustom: {ex.Message}", "Quitar PCustom", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
     /// <summary>Runs the steps, reporting each one; the message is shown to the user on failure.</summary>
-    public static async Task InstallAsync(IProgress<(string Step, int Percent)> progress)
+    /// <returns>True when installed as a package (full features), false for the per-user folder.</returns>
+    public static async Task<bool> InstallAsync(IProgress<(string Step, int Percent)> progress)
     {
         if (Environment.OSVersion.Version.Build < MinBuild)
             throw new SetupException("PCustom necesita Windows 10 (versión 2004) o Windows 11.");
 
         progress.Report(("Comprobando la firma…", 5));
         var cer = Extract("PCustom.cer");
+        bool trusted;
         using (var certificate = X509CertificateLoader.LoadCertificateFromFile(cer))
-        {
-            if (!IsTrusted(certificate))
-            {
-                progress.Report(("Confiando en la firma de PCustom (pide permiso)…", 10));
-                TrustAsAdministrator(cer);
-                if (!IsTrusted(certificate))
-                    throw new SetupException("No se pudo confiar en la firma de PCustom, así que Windows no dejaría instalarlo.");
-            }
-        }
+            trusted = IsTrusted(certificate);
+        TryDelete(cer);
 
         progress.Report(("Preparando PCustom…", 20));
         var msix = Extract("PCustom.msix");
         var manager = new PackageManager();
-        Stop("PCustom.App");
+        try
+        {
+            var packaged = manager.FindPackagesForUser(string.Empty).Any(p => p.Id.Name == PackageName);
+            if (!trusted || ForceFolder)
+            {
+                if (packaged && !ForceFolder)
+                    throw new SetupException("PCustom ya está instalado como paquete y Windows no confía en esta versión. Quita PCustom desde Configuración › Aplicaciones y vuelve a ejecutar el instalador.");
+                await Task.Run(() => PerUserInstall.Install(msix, (step, percent) => progress.Report((step, percent))));
+                progress.Report(("Abriendo PCustom…", 95));
+                PerUserInstall.Start();
+                progress.Report(("PCustom está instalado.", 100));
+                return false;
+            }
 
+            // A per-user copy left from before would start a second PCustom with Windows.
+            if (PerUserInstall.IsInstalled) PerUserInstall.Remove();
+            await InstallPackageAsync(manager, msix, progress);
+            return true;
+        }
+        finally
+        {
+            TryDelete(msix);
+        }
+    }
+
+    private static async Task InstallPackageAsync(PackageManager manager, string msix, IProgress<(string Step, int Percent)> progress)
+    {
+        Stop("PCustom.App");
         progress.Report(("Instalando PCustom…", 30));
         var started = DateTime.Now;
         int? code = null;
@@ -72,8 +120,6 @@ internal static class Program
         var installed = manager.FindPackagesForUser(string.Empty).FirstOrDefault(p => p.Id.Name == PackageName);
         if (installed is not null)
             Process.Start(new ProcessStartInfo($"shell:AppsFolder\\{installed.Id.FamilyName}!App") { UseShellExecute = true });
-        TryDelete(msix);
-        TryDelete(cer);
         progress.Report(("PCustom está instalado.", 100));
     }
 
@@ -87,24 +133,7 @@ internal static class Program
         return store.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, false).Count > 0;
     }
 
-    // Only the certificate step needs an administrator; the package itself installs for the user.
-    private static void TrustAsAdministrator(string cer)
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("certutil.exe", $"-addstore TrustedPeople \"{cer}\"")
-            {
-                UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-            });
-            process?.WaitForExit();
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            throw new SetupException("Hace falta aceptar el permiso de administrador para instalar PCustom.");
-        }
-    }
-
-    private static void Stop(string process)
+    internal static void Stop(string process)
     {
         foreach (var p in Process.GetProcessesByName(process))
         {
@@ -129,7 +158,7 @@ internal static class Program
         return path;
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {

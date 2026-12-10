@@ -23,8 +23,10 @@ public sealed class WindowsNotificationSource : INotificationSource
     private ListenerAccess? _access;
     private TimeSpan _accessAt;
 
+    // Reading other apps' notifications needs the package identity; a per-user install has none.
     public async Task<ListenerAccess> RequestAccessAsync()
     {
+        if (!PCustom.App.Shell.AppPackage.IsPackaged) return ListenerAccess.Denied;
         _access = Map(await _listener.RequestAccessAsync());
         _accessAt = _clock.Elapsed;
         return _access.Value;
@@ -32,6 +34,7 @@ public sealed class WindowsNotificationSource : INotificationSource
 
     public ListenerAccess GetAccess()
     {
+        if (!PCustom.App.Shell.AppPackage.IsPackaged) return ListenerAccess.Denied;
         if (_access is { } known && _clock.Elapsed - _accessAt < AccessRecheck) return known;
         _access = Map(_listener.GetAccessStatus());
         _accessAt = _clock.Elapsed;

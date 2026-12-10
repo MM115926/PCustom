@@ -2,7 +2,9 @@
 #   1. publishes PCustom self-contained (the .NET runtime goes inside: nothing to download),
 #   2. packs it as an MSIX and signs it with a self-signed "CN=PCustom" certificate kept in this
 #      user's certificate store (created the first time; never written to the repository),
-#   3. builds the setup exe carrying the package and the public certificate.
+#   3. builds the setup exe carrying the package and the public certificate. The setup never asks
+#      for administrator rights: it installs the package if Windows already trusts the certificate,
+#      otherwise it copies the same files into the user's folder (no notification reading there).
 # The package version is the manifest's; raise it (-Version) for an update to install over an older one.
 # -Lite builds the edition without Claude Code and crypto (PCustomSetup-Lite.exe).
 param([string]$Version, [switch]$Lite)
@@ -24,12 +26,13 @@ Remove-Item (Join-Path $release "$setupName.exe") -Force -ErrorAction SilentlyCo
 New-Item -ItemType Directory -Force $layout, $payload | Out-Null
 
 # 1. PCustom with its own runtime.
-dotnet publish (Join-Path $root 'src\PCustom.App\PCustom.App.csproj') -c Release -r win-x64 --self-contained true -o $layout --nologo `
-    -p:Edition=$edition
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
-Copy-Item (Join-Path $root 'packaging\Assets') $layout -Recurse -Force
+# The exe carries the package's version: outside the package (the per-user install) it is the only place the app can read it.
 [xml]$manifest = Get-Content (Join-Path $root 'packaging\AppxManifest.xml') -Raw
 if ($Version) { $manifest.Package.Identity.Version = $Version }
+dotnet publish (Join-Path $root 'src\PCustom.App\PCustom.App.csproj') -c Release -r win-x64 --self-contained true -o $layout --nologo `
+    -p:Edition=$edition -p:Version=$($manifest.Package.Identity.Version)
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+Copy-Item (Join-Path $root 'packaging\Assets') $layout -Recurse -Force
 $manifest.Save((Join-Path $layout 'AppxManifest.xml'))
 $publisher = $manifest.Package.Identity.Publisher
 
